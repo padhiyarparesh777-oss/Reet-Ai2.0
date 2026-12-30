@@ -296,6 +296,7 @@ object PetVoiceChat {
         name: String,
         userText: String
     ): String {
+        val appCtx = ctx.applicationContext as android.app.Application
         val sp = prefs
         val savedAgent = sp?.getString(KEY_CHAT_AGENT, null)
         var chatId = if (savedAgent == agent.name) sp.getString(KEY_CHAT_ID, null).orEmpty() else ""
@@ -323,7 +324,7 @@ object PetVoiceChat {
                 return pollAgyReply(chatId, prevCount)
             }
             AgentKind.CLAUDE -> {
-                val b = claude ?: ClaudeChatBackend(ctx, scope, ChatSessionStore(), vm.claudePrefs, ClaudeBridgeClient()).also { claude = it }
+                val b = claude ?: ClaudeChatBackend(appCtx, scope, ChatSessionStore(), vm.claudePrefs, ClaudeBridgeClient()).also { claude = it }
                 if (isNewChat) {
                     b.startNewChat()
                     delay(200)
@@ -342,7 +343,7 @@ object PetVoiceChat {
                 }, prevCount)
             }
             AgentKind.OPENCODE -> {
-                val b = openCode ?: OpenCodeChatBackend(ctx, scope, ChatSessionStore(), vm.openCodePrefs, OpenCodeBridgeClient(), rememberChoices = false)
+                val b = openCode ?: OpenCodeChatBackend(appCtx, scope, ChatSessionStore(), vm.openCodePrefs, OpenCodeBridgeClient(), rememberChoices = false)
                     .also { it.start(); openCode = it }
                 if (b.state.value.isBlocking) b.refreshStatus()
                 if (b.state.value.isBlocking) error("OpenCode not ready")
@@ -364,7 +365,7 @@ object PetVoiceChat {
                 }, prevCount)
             }
             AgentKind.CODEX -> {
-                val b = codex ?: androidCodexBackend(ctx, scope, ChatSessionStore(), vm.codexPrefs, androidCodexBridgeClient(), rememberChoices = false)
+                val b = codex ?: androidCodexBackend(appCtx, scope, ChatSessionStore(), vm.codexPrefs, androidCodexBridgeClient(), rememberChoices = false)
                     .also { it.start(); codex = it }
                 if (b.state.value.isBlocking) b.refreshStatus()
                 if (b.state.value.isBlocking) error("Codex not ready")
@@ -383,7 +384,7 @@ object PetVoiceChat {
                 }, prevCount)
             }
             AgentKind.DSH -> {
-                val b = dsh ?: DshChatBackend(ctx, scope, ChatSessionStore(), vm.dshPrefs, DshBridgeClient(), rememberChoices = false)
+                val b = dsh ?: DshChatBackend(appCtx, scope, ChatSessionStore(), vm.dshPrefs, DshBridgeClient(), rememberChoices = false)
                     .also { it.start(); dsh = it }
                 if (b.state.value.isBlocking) b.refreshStatus()
                 if (b.state.value.isBlocking) error("DeepSeek Harness not ready")
