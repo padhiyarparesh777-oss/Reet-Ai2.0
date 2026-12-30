@@ -251,6 +251,97 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
+        Spacer(Modifier.height(SettingsGap))
+        PetVoiceCard(s, update)
+    }
+}
+
+@Composable
+private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    var micAllowed by remember { mutableStateOf(ai.antigem.ui.components.pet.PetVoiceChat.hasMicPermission(context)) }
+    val owner = LocalLifecycleOwner.current
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                micAllowed = ai.antigem.ui.components.pet.PetVoiceChat.hasMicPermission(context)
+            }
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    var pitch by remember(s.voicePitch) { mutableFloatStateOf(s.voicePitch) }
+    var rate by remember(s.voiceRate) { mutableFloatStateOf(s.voiceRate) }
+    SettingsCardRow {
+        SettingsGroupLabel("Cute Voice & AI Talk")
+        SettingsSwitch(
+            "Cute Voice Replies",
+            s.voiceEnabled,
+            { v -> update { it.copy(voiceEnabled = v) } },
+            hint = "Pet uses connected AI agent for short, cute Hinglish voice replies"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Tap floating pet to talk",
+            s.voiceTapTalk,
+            { v -> update { it.copy(voiceTapTalk = v) } },
+            hint = "When app is closed, single-tap starts mic (long-press → Ask to type)"
+        )
+        if (!micAllowed && s.voiceTapTalk) {
+            Text(
+                "Microphone permission is needed to talk to the pet.",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            TextButton(
+                onClick = {
+                    runCatching {
+                        context.startActivity(
+                            android.content.Intent(
+                                android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                                android.net.Uri.parse("package:${context.packageName}")
+                            ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }
+                },
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) { Text("Grant Microphone") }
+        }
+        SettingsRule()
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+            SettingsSlider(
+                "Voice pitch",
+                pitch,
+                0.8f..1.8f,
+                10,
+                { "%.2fx".format(it) },
+                { pitch = (it * 20).roundToInt() / 20f },
+                onFinished = { update { it.copy(voicePitch = pitch) } },
+                adjustment = 0.05f,
+                numericButtons = true
+            )
+            SettingsRule(0.dp)
+            SettingsSlider(
+                "Voice speed",
+                rate,
+                0.7f..1.6f,
+                9,
+                { "%.2fx".format(it) },
+                { rate = (it * 20).roundToInt() / 20f },
+                onFinished = { update { it.copy(voiceRate = rate) } },
+                adjustment = 0.05f,
+                numericButtons = true
+            )
+        }
+        SettingsRule()
+        TextButton(
+            onClick = {
+                ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                ai.antigem.ui.components.pet.PetVoiceChat.testVoice(s.displayName(), pitch, rate)
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Test Cute Voice") }
     }
 }
 

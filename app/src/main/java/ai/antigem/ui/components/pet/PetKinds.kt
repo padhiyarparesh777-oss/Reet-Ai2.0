@@ -26,9 +26,17 @@ data class PetSettings(
     val restAfterS: Int = 5,
     val idleFps: Int = 30,
     val moveFps: Int = 0,
-    val outside: Boolean = false,
+    val outside: Boolean = true,
     val outsideWhen: Int = OUTSIDE_ALWAYS,
     val outsideDoubleTap: Int = TAP_NOTHING,
+    /** Cute spoken replies from the pet (uses dedicated TTS with higher pitch). */
+    val voiceEnabled: Boolean = true,
+    /** Voice pitch (0.8..1.8; default 1.32 gives a cute playful voice). */
+    val voicePitch: Float = 1.32f,
+    /** Voice speed (0.7..1.6). */
+    val voiceRate: Float = 1.08f,
+    /** Single-tap on the floating pet outside the app starts mic listening & replies with AI voice. */
+    val voiceTapTalk: Boolean = true,
     val looks: Map<PetKind, PetLook> = emptyMap(),
     /** The picture pet shown when [kind] is [PetKind.PACK]. */
     val packId: String = "",
@@ -92,6 +100,10 @@ data class PetSettings(
         put("outside", outside)
         put("outsideWhen", outsideWhen)
         put("outsideTap", outsideDoubleTap)
+        put("voiceOn", voiceEnabled)
+        put("voicePitch", voicePitch.toDouble())
+        put("voiceRate", voiceRate.toDouble())
+        put("voiceTap", voiceTapTalk)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
         })
@@ -179,11 +191,15 @@ data class PetSettings(
                     restAfterS = o.optInt("restAfter", 5).coerceAtLeast(0),
                     idleFps = o.optInt("idleFps", 30).coerceIn(10, 120),
                     moveFps = o.optInt("moveFps", 0).coerceIn(0, 120),
-                    outside = o.optBoolean("outside", false),
+                    outside = o.optBoolean("outside", true),
                     outsideWhen = o.optInt("outsideWhen", OUTSIDE_ALWAYS).coerceIn(OUTSIDE_ALWAYS, OUTSIDE_WORKING),
                     // Never turn an unknown or malformed action into a microphone shortcut.
                     outsideDoubleTap = (o.opt("outsideTap") as? Int)
                         ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_NOTHING,
+                    voiceEnabled = o.optBoolean("voiceOn", true),
+                    voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
+                    voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),
+                    voiceTapTalk = o.optBoolean("voiceTap", true),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

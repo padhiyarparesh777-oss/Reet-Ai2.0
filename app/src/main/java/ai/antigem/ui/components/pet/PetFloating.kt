@@ -65,6 +65,7 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
@@ -180,6 +181,10 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     private var petWin: Win? = null
     private var stageWin: Win? = null
     private var menuWin: Win? = null
+    private var inputWin: Win? = null
+    private var targetWin: Win? = null
+    private val draggingPet = MutableStateFlow(false)
+    private val overTarget = MutableStateFlow(false)
 
     /** One showing of the pet outside: its simulation, look and window sizes (px). */
     private class Session(val settings: PetSettings, val density: Float, val area: Rect, val screenW: Int) {
@@ -253,7 +258,9 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
             chat.value = vm
             vm.addCloseable(java.lang.AutoCloseable { if (chat.value === vm) chat.value = null })
         }
+        PetVoiceChat.init(a, vm)
         if (attached) {
+            PetVoiceChat.updateVm(vm)
             refresh.update { it + 1 }
             return
         }
@@ -350,6 +357,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         }
         session = ses
         lifecycleRegistry.currentState = Lifecycle.State.RESUMED
+        targetWin = addTarget(a, ses)
         petWin = addPet(a, ses)
         if (petWin == null) {
             close()
@@ -372,11 +380,16 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     private fun close() {
         val ses = session ?: return
         PetHandover.save(ses.sim, overlay = true)
+        PetVoiceChat.closeTextInput()
+        draggingPet.value = false
+        overTarget.value = false
         ses.hideJob?.cancel()
         ses.stageHideJob?.cancel()
+        inputWin = remove(inputWin)
         menuWin = remove(menuWin)
         stageWin = remove(stageWin)
         petWin = remove(petWin)
+        targetWin = remove(targetWin)
         session = null
         wm = null
         lifecycleRegistry.currentState = Lifecycle.State.CREATED
@@ -474,7 +487,8 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         PetHandover.save(s, overlay = true)
 
         stageWin?.let { w ->
-            if (s.speechVisible || particlesAlive(s)) {
+            val hasVoiceBubble = PetVoiceChat.bubbleText.value.isNotEmpty()
+            if (s.speechVisible || hasVoiceBubble || particlesAlive(s)) {
                 ses.stageHideJob?.cancel()
                 ses.stageHideJob = null
                 if (placeStage(ses, w.params)) update(w)
@@ -487,6 +501,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     if (session === ses) w.view.visibility = View.GONE
                 }
             }
+        }
+
+        if (PetVoiceChat.inputOpen.value) {
+            if (inputWin == null) inputWin = app?.let { addTextInput(it, ses) }
+        } else {
+            inputWin = remove(inputWin)
         }
 
         if (s.menuOpen) {
@@ -615,7 +635,19 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
             s.hapticStrong = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) }
         }
         val agentWorking by working.collectAsState()
-        LaunchedEffect(agentWorking) { s.setAgentWorking(agentWorking) }
+        val voicePhase by PetVoiceChat.phase.collectAsState()
+        val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
+        val inputOpen by PetVoiceChat.inputOpen.collectAsState()
+        LaunchedEffect(agentWorking, voicePhase) {
+            s.setAgentWorking(agentWorking || voicePhase == PetVoiceChat.Phase.THINKING)
+            if (voicePhase == PetVoiceChat.Phase.SPEAKING) {
+                s.celebrate()
+                s.jump(160f)
+            }
+        }
+        LaunchedEffect(voiceBubble, inputOpen) {
+            follow(ses)
+        }
         PetAttentionEffects(s, s.tuning.agentReact)
         LaunchedEffect(s) { runPetLoop(s) }
         // the windows follow the pet (moved only when it moved)
@@ -661,6 +693,9 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     private fun Stage(ses: Session) {
         val s = ses.sim
         val opacity = ses.settings.opacity
+        val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
+        val showBubble = voiceBubble.isNotEmpty() || s.speechVisible
+        val bubbleText = if (voiceBubble.isNotEmpty()) voiceBubble else s.speechText
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
@@ -669,12 +704,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     drawParticles(s, ses.art, (ses.stageX - ses.area.left).toFloat(), (ses.stageY - ses.area.top).toFloat())
                 }
                 AnimatedVisibility(
-                    visible = s.speechVisible,
+                    visible = showBubble,
                     modifier = Modifier.layoutId(ID_BUBBLE),
                     enter = fadeIn() + scaleIn(initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)),
                     exit = fadeOut() + scaleOut(targetScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 1f))
                 ) {
-                    MascotSpeechBubble(s.speechText)
+                    MascotSpeechBubble(bubbleText)
                 }
             }
         ) { measurables, constraints ->
@@ -689,6 +724,126 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 if (bubble != null) {
                     val at = anchorAboveHead(s, bubble.width, bubble.height, ses.area.width(), pad)
                     bubble.place(ses.area.left + at.x - ses.stageX, ses.area.top + at.y - ses.stageY)
+                }
+            }
+        }
+    }
+
+    // ---- drag-to-bottom X dismiss target
+
+    private fun addTarget(a: Context, ses: Session): Win? {
+        val sz = (72 * ses.density).roundToInt()
+        val p = params(sz, sz, WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE)
+        p.x = ses.area.left + (ses.area.width() - sz) / 2
+        p.y = ses.area.bottom - sz - (28 * ses.density).roundToInt()
+        val root = host(FrameLayout(a)) {
+            val showing by draggingPet.collectAsState()
+            val hit by overTarget.collectAsState()
+            AnimatedVisibility(visible = showing, enter = fadeIn() + scaleIn(), exit = fadeOut() + scaleOut()) {
+                androidx.compose.foundation.layout.Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(6.dp)
+                        .graphicsLayer {
+                            val sc = if (hit) 1.18f else 1f
+                            scaleX = sc; scaleY = sc
+                        },
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    androidx.compose.material3.Surface(
+                        shape = androidx.compose.foundation.shape.CircleShape,
+                        color = if (hit) androidx.compose.ui.graphics.Color(0xFFE53935) else androidx.compose.ui.graphics.Color(0xCC111115),
+                        shadowElevation = 6.dp
+                    ) {
+                        androidx.compose.material3.Text(
+                            "✕",
+                            color = androidx.compose.ui.graphics.Color.White,
+                            fontSize = 22.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)
+                        )
+                    }
+                }
+            }
+        }
+        return add(root, p)
+    }
+
+    private fun isOverTarget(ses: Session, rawX: Float, rawY: Float): Boolean {
+        val centerX = ses.area.left + ses.area.width() / 2f
+        val centerY = ses.area.bottom - 64f * ses.density
+        return hypot(rawX - centerX, rawY - centerY) < 62f * ses.density
+    }
+
+    // ---- compact floating text input bar (so user can type to the pet from any app)
+
+    private fun addTextInput(a: Context, ses: Session): Win? {
+        val w = min((ses.screenW - 24 * ses.density).roundToInt(), (360 * ses.density).roundToInt())
+        val p = WindowManager.LayoutParams(
+            w, WindowManager.LayoutParams.WRAP_CONTENT,
+            if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
+            else @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE,
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH or
+                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+            PixelFormat.TRANSLUCENT
+        ).apply {
+            gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+            y = (28 * ses.density).roundToInt()
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
+            title = "Reet2.0 pet chat"
+        }
+        val root = OutsideFrame(a) { PetVoiceChat.closeTextInput() }
+        return add(host(root) { FloatingPetInput(ses.settings) }, p)
+    }
+
+    @Composable
+    private fun FloatingPetInput(settings: PetSettings) {
+        val textState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+        androidx.compose.material3.Surface(
+            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+            color = androidx.compose.ui.graphics.Color(0xF0121218),
+            shadowElevation = 10.dp,
+            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x44FFFFFF))
+        ) {
+            androidx.compose.foundation.layout.Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = textState.value,
+                    onValueChange = { textState.value = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 14.sp
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White),
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
+                    decorationBox = { inner ->
+                        if (textState.value.isEmpty()) {
+                            androidx.compose.material3.Text(
+                                "${settings.displayName()} se kuch pucho...",
+                                color = androidx.compose.ui.graphics.Color(0x99FFFFFF),
+                                fontSize = 14.sp
+                            )
+                        }
+                        inner()
+                    }
+                )
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val msg = textState.value.trim()
+                        if (msg.isNotEmpty()) {
+                            textState.value = ""
+                            PetVoiceChat.askText(msg, settings)
+                        } else {
+                            PetVoiceChat.closeTextInput()
+                        }
+                    }
+                ) {
+                    androidx.compose.material3.Text(
+                        if (textState.value.isBlank()) "Close" else "Send",
+                        color = androidx.compose.ui.graphics.Color(0xFF67E8F9)
+                    )
                 }
             }
         }
@@ -763,7 +918,11 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     // with a chat shown above, its own Open chat / Float are there
                     onOpenChat = if (noChat) ({ hopThenOpen(s, float = false) }) else null,
                     onFloat = if (noChat) ({ hopThenOpen(s, float = true) }) else null,
-                    onTalk = { hopThenTalkToJarvis(s) }
+                    onTalk = { hopThenTalkToJarvis(s) },
+                    onTypeChat = {
+                        s.menuOpen = false
+                        PetVoiceChat.openTextInput()
+                    }
                 )
             }
         }
@@ -801,7 +960,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         }
         private val singleTap = Runnable {
             tapPending = false
-            sim.onTap()
+            if (ses.settings.voiceTapTalk) {
+                sim.poke()
+                PetVoiceChat.toggleListen(ses.settings) { openSettings() }
+            } else {
+                sim.onTap()
+            }
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
@@ -836,8 +1000,11 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         dragging = true
                         secondTap = false
                         removeCallbacks(longPress)
+                        draggingPet.value = true
+                        overTarget.value = isOverTarget(ses, e.rawX, e.rawY)
                         sim.onDragStart()
                     } else if (dragging) {
+                        overTarget.value = isOverTarget(ses, e.rawX, e.rawY)
                         sim.onDrag(e.rawX - lastX, e.rawY - lastY)
                     }
                     if (dragging) {
@@ -850,9 +1017,19 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     track(e)
                     when {
                         dragging -> {
+                            val droppedOnX = overTarget.value
+                            draggingPet.value = false
+                            overTarget.value = false
                             val t = tracker
                             t?.computeCurrentVelocity(1000)
                             sim.onDragEnd(t?.xVelocity ?: 0f, t?.yVelocity ?: 0f)
+                            if (droppedOnX) {
+                                PetVoiceChat.stopAll(clearBubble = true)
+                                hiddenOutside.value = true
+                                app?.let {
+                                    Toast.makeText(it, L.pets.settings.hiddenOutside(ses.settings.displayName()), Toast.LENGTH_LONG).show()
+                                }
+                            }
                         }
                         longFired -> Unit
                         secondTap -> {
@@ -882,7 +1059,11 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPress)
-                    if (dragging) sim.onDragEnd(0f, 0f)
+                    if (dragging) {
+                        draggingPet.value = false
+                        overTarget.value = false
+                        sim.onDragEnd(0f, 0f)
+                    }
                     dragging = false
                     secondTap = false
                     tracker?.recycle()
