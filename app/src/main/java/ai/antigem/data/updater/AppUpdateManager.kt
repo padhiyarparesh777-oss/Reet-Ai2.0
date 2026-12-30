@@ -126,6 +126,10 @@ class AppUpdateManager(private val context: Context) {
     )
 
     suspend fun checkForUpdates(): Result<AppUpdateInfo?> = withContext(Dispatchers.IO) {
+        // Reet2.0 fork: upstream update feed serves AntiGem APKs, so it is disabled for this package.
+        if (BuildConfig.APPLICATION_ID != "ai.antigem" && BuildConfig.APPLICATION_ID != "ai.antialp") {
+            return@withContext Result.success(null)
+        }
         // A release APK cannot install over a debug build.
         if (BuildConfig.DEBUG) return@withContext Result.failure(Exception("Update checks are off in debug builds."))
         try {
@@ -144,6 +148,10 @@ class AppUpdateManager(private val context: Context) {
     }
 
     suspend fun findChrootBuild(): Result<PublishedApk> = withContext(Dispatchers.IO) {
+        // Reet2.0 fork: do not fetch upstream AntiGem chroot APKs for this package.
+        if (BuildConfig.APPLICATION_ID != "ai.antigem" && BuildConfig.APPLICATION_ID != "ai.antialp") {
+            return@withContext Result.failure(Exception("Chroot builds are not available in this build."))
+        }
         runCatching { updates().findChrootBuild() }
     }
 

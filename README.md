@@ -1,3 +1,7 @@
+> **Reet2.0 fork note:** This repository is a GPL-3.0 fork/rebrand of [AntiGem](https://github.com/antigem/antigem). The app is built as **Reet2.0** with application ID `com.reet20`, while the UI, AI agents and features come from upstream AntiGem. Original copyright, license and attribution are kept in `LICENSE` and git history. Upstream auto-update installation is disabled for this package so it cannot install AntiGem builds.
+
+---
+
 <div align="center">
 
 <img src="docs/readme/icon.svg" alt="AntiGem app icon" width="112">
