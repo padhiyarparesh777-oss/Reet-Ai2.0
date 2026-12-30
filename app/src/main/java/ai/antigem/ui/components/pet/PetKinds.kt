@@ -35,6 +35,10 @@ data class PetSettings(
     val voicePitch: Float = 1.32f,
     /** Voice speed (0.7..1.6). */
     val voiceRate: Float = 1.08f,
+    /** Voice engine: "hi" (Free Natural Hindi/Hinglish), "en-IN" (Indian English), or "device" (Offline TTS). */
+    val voiceEngine: String = PetVoiceChat.VOICE_HINDI,
+    /** Allow pet to see, tap, scroll & open apps using Android Accessibility Service. */
+    val voiceControl: Boolean = true,
     /** Single-tap on the floating pet outside the app starts mic listening & replies with AI voice. */
     val voiceTapTalk: Boolean = true,
     val looks: Map<PetKind, PetLook> = emptyMap(),
@@ -103,6 +107,8 @@ data class PetSettings(
         put("voiceOn", voiceEnabled)
         put("voicePitch", voicePitch.toDouble())
         put("voiceRate", voiceRate.toDouble())
+        put("voiceEngine", voiceEngine)
+        put("voiceControl", voiceControl)
         put("voiceTap", voiceTapTalk)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
@@ -199,6 +205,10 @@ data class PetSettings(
                     voiceEnabled = o.optBoolean("voiceOn", true),
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
                     voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),
+                    voiceEngine = o.optString("voiceEngine", PetVoiceChat.VOICE_HINDI).takeIf {
+                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_DEVICE)
+                    } ?: PetVoiceChat.VOICE_HINDI,
+                    voiceControl = o.optBoolean("voiceControl", true),
                     voiceTapTalk = o.optBoolean("voiceTap", true),
                     looks = looks,
                     packId = packId,

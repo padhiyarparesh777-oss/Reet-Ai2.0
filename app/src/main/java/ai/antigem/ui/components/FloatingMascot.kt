@@ -512,7 +512,8 @@ internal fun PetMenu(
     onOpenChat: (() -> Unit)? = null,
     onFloat: (() -> Unit)? = null,
     onTalk: (() -> Unit)? = null,
-    onTypeChat: (() -> Unit)? = null
+    onTypeChat: (() -> Unit)? = null,
+    onLiveCall: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -523,12 +524,13 @@ internal fun PetMenu(
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        if (onOpenChat != null || onFloat != null || onTalk != null || onTypeChat != null) {
+        if (onOpenChat != null || onFloat != null || onTalk != null || onTypeChat != null || onLiveCall != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 onTypeChat?.let { MascotMenuChip("⌨️", "Ask", it) }
-                onTalk?.let { MascotMenuChip("🎙️", L.attention.pet.talk, it) }
+                onLiveCall?.let { MascotMenuChip("📞", "Call", it) }
+                if (onLiveCall == null) onTalk?.let { MascotMenuChip("🎙️", L.attention.pet.talk, it) }
                 onOpenChat?.let { MascotMenuChip("💬", L.attention.pet.openChat, it) }
-                if (onTypeChat == null) onFloat?.let { MascotMenuChip("🪟", L.attention.pet.float, it) }
+                if (onTypeChat == null && onLiveCall == null) onFloat?.let { MascotMenuChip("🪟", L.attention.pet.float, it) }
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

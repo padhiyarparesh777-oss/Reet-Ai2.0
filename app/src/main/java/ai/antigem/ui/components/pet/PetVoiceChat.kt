@@ -1,12 +1,15 @@
 package ai.antigem.ui.components.pet
 
 import android.Manifest
+import android.app.Application
 import android.content.Context
+import android.content.Intent
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.media.MediaPlayer
 import android.os.Build
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
@@ -22,14 +25,16 @@ import ai.antigem.data.agent.dsh.DshBridgeClient
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.automation.AndroidAutomation
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.AndroidSpeechTranscriber
-import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisText
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.data.voice.VoiceCallLaunchActivity
+import ai.antigem.data.voice.VoiceCallLauncher
 import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
@@ -46,19 +51,35 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.io.File
+import java.net.URLEncoder
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.TimeUnit
 
 /**
- * Gives the floating pet a cute voice and connects it to one of the app's already-configured AI agents
- * (reusing the Jarvis/active agent with zero extra RAM and short, playful Hinglish replies).
+ * Gives the floating pet:
+ *  1) Free natural voice replies (Google Natural TTS MP3 stream with pitch/speed control on USAGE_MEDIA,
+ *     with fixed Android TTS offline fallback so it never goes silent).
+ *  2) Connected AI Agent chat (reuses active/Jarvis agent with short, fast, playful Hinglish replies).
+ *  3) Live screen control via Accessibility Service (instant voice commands for tap/scroll/back/home/open app
+ *     + AI-guided screen reading & actions over any app).
+ *  4) One-tap launcher for the app's built-in Live Voice Call (AgyVoiceCall).
  */
 object PetVoiceChat {
     private const val TAG = "PetVoiceChat"
     private const val PREFS_NAME = "pet_voice_chat"
     private const val KEY_CHAT_ID = "chat_id"
     private const val KEY_CHAT_AGENT = "chat_agent"
-    private const val REPLY_TIMEOUT_MS = 45_000L
+    private const val REPLY_TIMEOUT_MS = 40_000L
+    private const val TTS_CHUNK_CHARS = 165
+
+    const val VOICE_HINDI = "hi"
+    const val VOICE_EN_IN = "en-IN"
+    const val VOICE_DEVICE = "device"
 
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -83,7 +104,18 @@ object PetVoiceChat {
     private var activeJob: Job? = null
     private var bubbleClearJob: Job? = null
 
-    // Dedicated lightweight TTS instance (separate from Jarvis so cute pitch/speed never clashes)
+    // Free natural TTS HTTP client + active MediaPlayer (guaranteed USAGE_MEDIA loudness!)
+    private val httpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .readTimeout(12, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+    @Volatile private var activePlayer: MediaPlayer? = null
+    private var tempAudioFile: File? = null
+
+    // Offline fallback Android TTS (fixed: USAGE_MEDIA + Main thread config)
     private var tts: TextToSpeech? = null
     private var ttsReady: CompletableDeferred<Boolean>? = null
     private val ttsWaiters = HashMap<String, CompletableDeferred<Unit>>()
@@ -111,6 +143,24 @@ object PetVoiceChat {
     fun hasMicPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
 
+    fun isAccessibilityReady(): Boolean = AndroidAutomation.isServiceRunning()
+
+    fun openAccessibilitySettings(context: Context) {
+        AndroidAutomation.openAccessibilitySettings(context)
+    }
+
+    /** Launches the app's built-in Live two-way Voice Call right over any app. */
+    fun startLiveCall(context: Context) {
+        stopAll(clearBubble = true)
+        runCatching {
+            val intent = Intent(context, VoiceCallLaunchActivity::class.java).apply {
+                action = VoiceCallLauncher.ACTION_CALL
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
+            context.startActivity(intent)
+        }.onFailure { Log.w(TAG, "Failed to start live call: ${it.message}") }
+    }
+
     fun openTextInput() {
         stopAll(clearBubble = false)
         _inputOpen.value = true
@@ -129,9 +179,10 @@ object PetVoiceChat {
         }
         if (!hasMicPermission(ctx)) {
             _needsMic.value = true
-            showBubble("Mic permission de do pehle! 🎙️", 3500L)
+            val msg = "Mic permission de do pehle!"
+            showBubble("$msg 🎙️", 3500L)
             if (settings.voiceEnabled) {
-                scope.launch { speakInternal("Mic permission de do pehle!", settings.voicePitch, settings.voiceRate, setPhase = false) }
+                scope.launch { speak(msg, settings, setPhase = false) }
             }
             onNeedMicApp?.invoke()
             return
@@ -146,17 +197,17 @@ object PetVoiceChat {
         if (clean.isEmpty()) return
         _inputOpen.value = false
         stopAll(clearBubble = false)
-        activeJob = scope.launch { askAgentAndReply(clean, settings) }
+        activeJob = scope.launch { handleUserRequest(clean, settings) }
     }
 
-    /** Speaks a short sample line from Settings → Pets so the user can preview pitch & speed. */
-    fun testVoice(name: String, pitch: Float, rate: Float) {
+    /** Speaks a short sample line from Settings → Pets so the user can preview voice, pitch & speed. */
+    fun testVoice(name: String, engine: String, pitch: Float, rate: Float) {
         stopAll(clearBubble = false)
         activeJob = scope.launch {
-            val line = "Hey! Main $name hoon, bolo kya help karun?"
-            showBubble(line, 4000L)
+            val line = "Hey! Main $name hoon, batao kya help karun?"
+            showBubble(line, 4500L)
             _phase.value = Phase.SPEAKING
-            speakInternal(line, pitch, rate, setPhase = false)
+            speak(line, PetSettings(voiceEnabled = true, voiceEngine = engine, voicePitch = pitch, voiceRate = rate), setPhase = false)
             if (_phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
         }
     }
@@ -166,13 +217,26 @@ object PetVoiceChat {
         activeJob = null
         runCatching { transcriber?.stopTranscriptionSession() }
         transcriber = null
-        runCatching { tts?.stop() }
-        abandonFocus()
+        stopPlayback()
         _phase.value = Phase.IDLE
         if (clearBubble) {
             bubbleClearJob?.cancel()
             _bubbleText.value = ""
         }
+    }
+
+    private fun stopPlayback() {
+        runCatching {
+            activePlayer?.let { p ->
+                if (p.isPlaying) p.stop()
+                p.release()
+            }
+        }
+        activePlayer = null
+        runCatching { tempAudioFile?.delete() }
+        tempAudioFile = null
+        runCatching { tts?.stop() }
+        abandonFocus()
     }
 
     private fun showBubble(text: String, autoClearMs: Long = 0L) {
@@ -213,7 +277,7 @@ object PetVoiceChat {
                     _phase.value = Phase.IDLE
                     showBubble("Kuch sunai nahi diya 😊", 2600L)
                 } else {
-                    activeJob = scope.launch { askAgentAndReply(clean, settings) }
+                    activeJob = scope.launch { handleUserRequest(clean, settings) }
                 }
             },
             onError = { err ->
@@ -223,6 +287,122 @@ object PetVoiceChat {
                 showBubble("Dobara bolo na 🥺", 2800L)
             }
         )
+    }
+
+    // ------------------------------------------------------------------ fast accessibility voice commands
+
+    private suspend fun handleUserRequest(userText: String, settings: PetSettings) {
+        val ctx = app
+        if (ctx != null && settings.voiceControl && AndroidAutomation.isServiceRunning()) {
+            val quickReply = tryQuickAccessibilityCommand(ctx, userText)
+            if (quickReply != null) {
+                replyAndSpeak(quickReply, settings)
+                return
+            }
+        }
+        askAgentAndReply(userText, settings)
+    }
+
+    private suspend fun tryQuickAccessibilityCommand(ctx: Context, raw: String): String? {
+        val t = raw.lowercase(Locale.ROOT).trim()
+
+        // Scroll
+        if (t.matches(Regex(".*(scroll down|neeche scroll|niche scroll|scroll neeche|scroll niche|neeche jao|niche jao).*"))) {
+            AndroidAutomation.call(ctx, "android_scroll", JSONObject().put("direction", "down"))
+            return "Neeche scroll kar diya!"
+        }
+        if (t.matches(Regex(".*(scroll up|upar scroll|scroll upar|upar jao).*"))) {
+            AndroidAutomation.call(ctx, "android_scroll", JSONObject().put("direction", "up"))
+            return "Upar scroll kar diya!"
+        }
+        // Global navigation
+        if (t in setOf("back", "go back", "peeche", "piche", "peeche jao", "piche jao", "wapas jao")) {
+            AndroidAutomation.call(ctx, "android_global_action", JSONObject().put("action", "back"))
+            return "Back aa gaya!"
+        }
+        if (t in setOf("home", "go home", "home screen", "home jao", "home par jao")) {
+            AndroidAutomation.call(ctx, "android_global_action", JSONObject().put("action", "home"))
+            return "Home screen!"
+        }
+        if (t.contains("recent app") || t == "recents") {
+            AndroidAutomation.call(ctx, "android_global_action", JSONObject().put("action", "recents"))
+            return "Recent apps khol diye!"
+        }
+        if (t.contains("notification")) {
+            AndroidAutomation.call(ctx, "android_global_action", JSONObject().put("action", "notifications"))
+            return "Notifications khol diye!"
+        }
+        // Open app: "open youtube" / "youtube kholo"
+        val openMatch = Regex("^(?:open|launch)\\s+(.+)$").find(t)
+            ?: Regex("^(.+?)\\s+(?:kholo|khol do|open karo|chalu karo)$").find(t)
+        if (openMatch != null) {
+            val appName = openMatch.groupValues[1].trim()
+            if (appName.isNotEmpty() && appName.length < 30 && !appName.contains("screen")) {
+                val res = AndroidAutomation.call(ctx, "android_launch_app", JSONObject().put("name", appName))
+                return if (!res.optBoolean("isError", false) && res.optString("error").isBlank()) {
+                    "$appName khol diya!"
+                } else {
+                    "$appName nahi mila."
+                }
+            }
+        }
+        // Tap text on screen: "tap login" / "click send" / "send par click"
+        val tapMatch = Regex("^(?:tap|click|press)\\s+(?:on\\s+)?(.+)$").find(t)
+            ?: Regex("^(.+?)\\s+(?:par click|par tap|dabao|click karo|tap karo)$").find(t)
+        if (tapMatch != null) {
+            val target = tapMatch.groupValues[1].trim()
+            if (target.isNotEmpty() && target.length < 40) {
+                val id = findElementIdByText(ctx, target)
+                return if (id != null) {
+                    AndroidAutomation.call(ctx, "android_tap", JSONObject().put("element_id", id))
+                    "$target tap kar diya!"
+                } else {
+                    "Screen par $target nahi mila."
+                }
+            }
+        }
+        // Type text: "type hello" / "likho hello"
+        val typeMatch = Regex("^(?:type|likho)\\s+(.+)$").find(raw.trim())
+        if (typeMatch != null) {
+            val content = typeMatch.groupValues[1].trim()
+            if (content.isNotEmpty()) {
+                AndroidAutomation.call(ctx, "android_type_text", JSONObject().put("text", content))
+                return "Likh diya!"
+            }
+        }
+        return null
+    }
+
+    private suspend fun findElementIdByText(ctx: Context, query: String): String? {
+        val tree = AndroidAutomation.call(
+            ctx,
+            "android_get_ui_tree",
+            JSONObject().put("filter", query).put("max_elements", 20)
+        )
+        val txt = tree.optString("text", tree.toString())
+        val m = Regex("""\b(e\d+)\b""").find(txt)
+        return m?.groupValues?.get(1)
+    }
+
+    private suspend fun compactScreenSummary(ctx: Context): String {
+        return runCatching {
+            val res = AndroidAutomation.call(ctx, "android_get_ui_tree", JSONObject().put("max_elements", 35))
+            res.toString().take(1800)
+        }.getOrDefault("")
+    }
+
+    private suspend fun replyAndSpeak(reply: String, settings: PetSettings) {
+        val bubbleDisplay = reply.trim().take(200)
+        if (settings.voiceEnabled) {
+            _phase.value = Phase.SPEAKING
+            showBubble(bubbleDisplay)
+            speak(bubbleDisplay, settings, setPhase = false)
+            _phase.value = Phase.IDLE
+            showBubble(bubbleDisplay, 4200L)
+        } else {
+            _phase.value = Phase.IDLE
+            showBubble(bubbleDisplay, 5500L)
+        }
     }
 
     // ------------------------------------------------------------------ connected AI agent
@@ -242,11 +422,19 @@ object PetVoiceChat {
         return candidates.firstOrNull { it != AgentKind.LOCAL && it in enabled }
     }
 
-    private fun personaPrompt(name: String, userText: String): String {
-        val instr = "You are $name, a cute, warm, playful tiny floating AI pet buddy living on the user's Android screen. " +
-            "Reply in natural, sweet Hinglish (Roman Hindi + English) in ONLY 1 to 2 short cute sentences (under 30 words total). " +
-            "No markdown, no code blocks, no bullet lists, because your reply will be spoken out loud in a cute voice."
-        return PromptExpansion.hidden(instr) + PromptExpansion.expand(userText)
+    private fun shouldAttachScreen(userText: String): Boolean {
+        val t = userText.lowercase(Locale.ROOT)
+        return Regex("(screen|dikh|padho|read|tap|click|scroll|button|ye kya|kya hai|open|dabao|type|likho)").containsMatchIn(t)
+    }
+
+    private fun personaHeader(name: String, allowActions: Boolean): String {
+        val base = "You are $name, a cute, warm, playful tiny floating AI pet buddy living on the user's Android screen. " +
+            "Reply FAST in natural sweet Hinglish (Roman Hindi + English) in ONLY 1 short cute sentence (under 20 words). " +
+            "No markdown, no code blocks, no emojis overload, because your reply will be spoken out loud."
+        return if (!allowActions) base else {
+            "$base If the user asks to control the screen (tap/scroll/back/home/open app/type), append ONE action tag at the very end like: " +
+                "[[ACTION:{\"name\":\"android_tap\",\"args\":{\"element_id\":\"e5\"}}]] or android_scroll / android_global_action / android_launch_app / android_type_text."
+        }
     }
 
     private suspend fun askAgentAndReply(userText: String, settings: PetSettings) {
@@ -258,35 +446,40 @@ object PetVoiceChat {
         val vm = vmRef
         val ctx = app
         if (agent == null || vm == null || ctx == null) {
-            val msg = "Pehle app mein ek AI agent enable karo! ✨"
-            _phase.value = Phase.IDLE
-            showBubble(msg, 4500L)
-            if (settings.voiceEnabled) speakInternal(msg, settings.voicePitch, settings.voiceRate, setPhase = true)
+            replyAndSpeak("Pehle app mein ek AI agent enable karo!", settings)
             return
         }
 
-        val reply = runCatching {
+        val canControl = settings.voiceControl && AndroidAutomation.isServiceRunning()
+        val screenNote = if (canControl && shouldAttachScreen(userText)) {
+            val summary = withContext(Dispatchers.IO) { compactScreenSummary(ctx) }
+            if (summary.isNotBlank()) "\nCurrent screen UI: $summary" else ""
+        } else ""
+
+        val rawReply = runCatching {
             withContext(Dispatchers.IO) {
-                sendAndAwaitReply(ctx, vm, agent, name, userText)
+                sendAndAwaitReply(ctx, vm, agent, name, userText + screenNote, canControl)
             }
         }.getOrElse { e ->
             Log.w(TAG, "Pet AI error: ${e.message}")
-            "Oops, abhi connect nahi ho paya! Phir se try karo 🥺"
+            "Oops, abhi connect nahi ho paya! Phir se try karo."
         }
 
-        val spoken = cleanForSpeech(reply).ifBlank { "Hmm, samajh gaya! 😊" }
-        val bubbleDisplay = reply.trim().take(200).ifBlank { spoken }
-
-        if (settings.voiceEnabled) {
-            _phase.value = Phase.SPEAKING
-            showBubble(bubbleDisplay)
-            speakInternal(spoken, settings.voicePitch, settings.voiceRate, setPhase = false)
-            _phase.value = Phase.IDLE
-            showBubble(bubbleDisplay, 4200L)
-        } else {
-            _phase.value = Phase.IDLE
-            showBubble(bubbleDisplay, 6000L)
+        // Parse & run optional [[ACTION:{...}]] returned by AI
+        val actionMatch = Regex("""\[\[ACTION:(\{.*?\})\]\]""", RegexOption.DOT_MATCHES_ALL).find(rawReply)
+        val cleanReply = rawReply.replace(Regex("""\[\[ACTION:\{.*?\}\]\]""", RegexOption.DOT_MATCHES_ALL), "").trim()
+        if (canControl && actionMatch != null) {
+            runCatching {
+                val obj = JSONObject(actionMatch.groupValues[1])
+                val actName = obj.optString("name")
+                val actArgs = obj.optJSONObject("args") ?: JSONObject()
+                if (actName.startsWith("android_")) {
+                    withContext(Dispatchers.IO) { AndroidAutomation.call(ctx, actName, actArgs) }
+                }
+            }.onFailure { Log.w(TAG, "Pet action failed: ${it.message}") }
         }
+
+        replyAndSpeak(cleanReply.ifBlank { "Ho gaya!" }, settings)
     }
 
     private suspend fun sendAndAwaitReply(
@@ -294,14 +487,19 @@ object PetVoiceChat {
         vm: ChatViewModel,
         agent: AgentKind,
         name: String,
-        userText: String
+        userText: String,
+        allowActions: Boolean
     ): String {
-        val appCtx = ctx.applicationContext as android.app.Application
+        val appCtx = ctx.applicationContext as Application
         val sp = prefs
         val savedAgent = sp?.getString(KEY_CHAT_AGENT, null)
         var chatId = if (savedAgent == agent.name) sp.getString(KEY_CHAT_ID, null).orEmpty() else ""
         val isNewChat = chatId.isBlank()
-        val outgoing = if (isNewChat) personaPrompt(name, userText) else PromptExpansion.expand(userText)
+        val outgoing = if (isNewChat) {
+            PromptExpansion.hidden(personaHeader(name, allowActions)) + PromptExpansion.expand(userText)
+        } else {
+            PromptExpansion.expand(userText)
+        }
 
         when (agent) {
             AgentKind.AGY -> {
@@ -327,14 +525,14 @@ object PetVoiceChat {
                 val b = claude ?: ClaudeChatBackend(appCtx, scope, ChatSessionStore(), vm.claudePrefs, ClaudeBridgeClient()).also { claude = it }
                 if (isNewChat) {
                     b.startNewChat()
-                    delay(200)
+                    delay(180)
                     chatId = b.currentConversation.value?.id ?: error("Could not create chat")
                     JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.CLAUDE && it.isNotBlank() }
                         ?.let { b.selectModel(it) }
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
-                    delay(700)
+                    delay(500)
                 }
                 val prevCount = b.messages.value.count { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
                 b.sendMessage(outgoing)
@@ -349,14 +547,14 @@ object PetVoiceChat {
                 if (b.state.value.isBlocking) error("OpenCode not ready")
                 if (isNewChat) {
                     b.startNewChat()
-                    delay(200)
+                    delay(180)
                     chatId = b.currentConversation.value?.id ?: error("Could not create chat")
                     JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.OPENCODE && it.isNotBlank() }
                         ?.let { b.selectModel(it) }
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
-                    delay(700)
+                    delay(500)
                 }
                 val prevCount = b.messages.value.count { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
                 b.sendMessage(outgoing)
@@ -375,7 +573,7 @@ object PetVoiceChat {
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
-                    delay(700)
+                    delay(500)
                 }
                 val prevCount = b.messages.value.count { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
                 b.sendMessage(outgoing)
@@ -394,7 +592,7 @@ object PetVoiceChat {
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
-                    delay(700)
+                    delay(500)
                 }
                 val prevCount = b.messages.value.count { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
                 b.sendMessage(outgoing)
@@ -418,7 +616,7 @@ object PetVoiceChat {
         var lastText = ""
         var stableTicks = 0
         while (System.currentTimeMillis() < deadline) {
-            delay(750)
+            delay(350)
             val steps = hub.getCascadeTrajectorySteps(chatId).getOrNull().orEmpty()
             val msgs = if (steps.isNotEmpty()) TrajectoryEngine().ingestStepsDirect(steps, chatId) else emptyList()
             val asst = msgs.filter { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
@@ -446,7 +644,7 @@ object PetVoiceChat {
         var lastText = ""
         var stableTicks = 0
         while (System.currentTimeMillis() < deadline) {
-            delay(450)
+            delay(250)
             val running = isRunning()
             if (running) sawRunning = true
             val list = assistantMsgs()
@@ -467,14 +665,130 @@ object PetVoiceChat {
         return lastText.ifBlank { error("Timed out waiting for reply") }
     }
 
-    // ------------------------------------------------------------------ cute TTS
+    // ------------------------------------------------------------------ FREE natural voice (Google TTS MP3) + offline fallback
 
     private fun cleanForSpeech(raw: String): String = raw
         .replace(Regex("```[\\s\\S]*?```"), " ")
-        .replace(Regex("[*_`#>~]+"), "")
+        .replace(Regex("[*_`#>~\\[\\]]+"), "")
         .replace(Regex("https?://\\S+"), " ")
+        // Drop emoji / symbol surrogates so TTS doesn't pronounce emoji descriptions
+        .replace(Regex("[\\x{1F300}-\\x{1FAFF}\\x{2600}-\\x{27BF}]"), "")
         .replace(Regex("\\s+"), " ")
         .trim()
+
+    private fun splitChunks(text: String): List<String> {
+        if (text.length <= TTS_CHUNK_CHARS) return listOf(text)
+        val out = mutableListOf<String>()
+        var idx = 0
+        while (idx < text.length) {
+            var end = minOf(idx + TTS_CHUNK_CHARS, text.length)
+            if (end < text.length) {
+                val punct = text.lastIndexOfAny(charArrayOf('.', '!', '?', '।', ','), end - 1)
+                val space = text.lastIndexOf(' ', end)
+                if (punct > idx + TTS_CHUNK_CHARS / 2) end = punct + 1
+                else if (space > idx + TTS_CHUNK_CHARS / 2) end = space
+            }
+            val part = text.substring(idx, end).trim()
+            if (part.isNotEmpty()) out.add(part)
+            idx = end
+        }
+        return out
+    }
+
+    private suspend fun speak(rawText: String, settings: PetSettings, setPhase: Boolean) {
+        val clean = cleanForSpeech(rawText)
+        if (clean.isBlank()) return
+        if (setPhase) _phase.value = Phase.SPEAKING
+        requestFocus()
+        try {
+            val engine = settings.voiceEngine
+            if (engine != VOICE_DEVICE) {
+                val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
+                val ok = speakOnlineNatural(clean, lang, settings.voicePitch, settings.voiceRate)
+                if (ok) return
+                Log.w(TAG, "Online TTS failed; falling back to device TTS")
+            }
+            speakDeviceFallback(clean, settings.voicePitch, settings.voiceRate)
+        } finally {
+            abandonFocus()
+            if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
+        }
+    }
+
+    private suspend fun speakOnlineNatural(text: String, lang: String, pitch: Float, rate: Float): Boolean {
+        val ctx = app ?: return false
+        for (chunk in splitChunks(text)) {
+            val mp3 = withContext(Dispatchers.IO) { fetchGoogleTtsMp3(chunk, lang) } ?: return false
+            val played = playMp3Bytes(ctx, mp3, pitch, rate)
+            if (!played) return false
+        }
+        return true
+    }
+
+    private fun fetchGoogleTtsMp3(text: String, lang: String): ByteArray? {
+        return runCatching {
+            val q = URLEncoder.encode(text, "UTF-8")
+            val url = "https://translate.googleapis.com/translate_tts?ie=UTF-8&client=tw-ob&tl=$lang&q=$q"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "Mozilla/5.0")
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val bytes = resp.body?.bytes() ?: return null
+                if (bytes.size < 256) return null
+                bytes
+            }
+        }.onFailure { Log.w(TAG, "Google TTS fetch failed: ${it.message}") }.getOrNull()
+    }
+
+    private suspend fun playMp3Bytes(ctx: Context, bytes: ByteArray, pitch: Float, rate: Float): Boolean {
+        val f = withContext(Dispatchers.IO) {
+            File.createTempFile("pet_tts_", ".mp3", ctx.cacheDir).apply { writeBytes(bytes) }
+        }
+        tempAudioFile = f
+        val done = CompletableDeferred<Boolean>()
+        return try {
+            withContext(Dispatchers.Main) {
+                val player = MediaPlayer()
+                activePlayer = player
+                player.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+                player.setOnCompletionListener { done.complete(true) }
+                player.setOnErrorListener { _, what, extra ->
+                    Log.w(TAG, "MediaPlayer error: what=$what extra=$extra")
+                    done.complete(false)
+                    true
+                }
+                player.setDataSource(f.absolutePath)
+                player.prepare()
+                runCatching {
+                    if (Build.VERSION.SDK_INT >= 23) {
+                        val params = player.playbackParams
+                        params.pitch = pitch.coerceIn(0.7f, 1.8f)
+                        params.speed = rate.coerceIn(0.7f, 1.6f)
+                        player.playbackParams = params
+                    }
+                }
+                player.start()
+            }
+            withTimeoutOrNull(25_000L) { done.await() } ?: false
+        } catch (e: Exception) {
+            Log.w(TAG, "playMp3Bytes failed: ${e.message}")
+            false
+        } finally {
+            runCatching { activePlayer?.release() }
+            activePlayer = null
+            runCatching { f.delete() }
+            tempAudioFile = null
+        }
+    }
+
+    // ------------------------------------------------------------------ fixed offline Android TTS fallback
 
     private suspend fun ensureTts(): TextToSpeech? {
         val ctx = app ?: return null
@@ -485,34 +799,30 @@ object PetVoiceChat {
                 tts = TextToSpeech(ctx) { status -> d.complete(status == TextToSpeech.SUCCESS) }
             }
         }
-        val ok = ready.await()
+        val ok = withTimeoutOrNull(6_000L) { ready.await() } ?: false
         val engine = tts
         if (!ok || engine == null) {
             ttsReady = null
             tts = null
             return null
         }
-        // Prefer an Indian/Hindi or English-India voice for natural Hinglish pronunciation
-        runCatching {
-            val voices = engine.voices.orEmpty()
-            val chosen = voices.firstOrNull {
-                val l = it.locale
-                l.country.equals("IN", ignoreCase = true) && it.name.contains("female", ignoreCase = true)
-            } ?: voices.firstOrNull {
-                it.locale.language.equals("hi", ignoreCase = true) && it.locale.country.equals("IN", ignoreCase = true)
-            } ?: voices.firstOrNull {
-                it.locale.language.equals("en", ignoreCase = true) && it.locale.country.equals("IN", ignoreCase = true)
+        withContext(Dispatchers.Main) {
+            runCatching {
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
             }
-            if (chosen != null) engine.voice = chosen
-            else engine.language = Locale.forLanguageTag("en-IN")
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { finishUtterance(utteranceId) }
+                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { finishUtterance(utteranceId) }
+                override fun onError(utteranceId: String?, errorCode: Int) { finishUtterance(utteranceId) }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { finishUtterance(utteranceId) }
+            })
         }
-        engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-            override fun onStart(utteranceId: String?) {}
-            override fun onDone(utteranceId: String?) { finishUtterance(utteranceId) }
-            @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { finishUtterance(utteranceId) }
-            override fun onError(utteranceId: String?, errorCode: Int) { finishUtterance(utteranceId) }
-            override fun onStop(utteranceId: String?, interrupted: Boolean) { finishUtterance(utteranceId) }
-        })
         return engine
     }
 
@@ -520,31 +830,26 @@ object PetVoiceChat {
         synchronized(ttsWaiters) { ttsWaiters.remove(id) }?.complete(Unit)
     }
 
-    private suspend fun speakInternal(text: String, pitch: Float, rate: Float, setPhase: Boolean) {
-        val clean = cleanForSpeech(text)
-        if (clean.isBlank()) return
+    private suspend fun speakDeviceFallback(text: String, pitch: Float, rate: Float) {
         val engine = ensureTts() ?: return
-        requestFocus()
-        if (setPhase) _phase.value = Phase.SPEAKING
-        withContext(Dispatchers.Main) {
-            engine.setPitch(pitch.coerceIn(0.8f, 1.8f))
-            engine.setSpeechRate(rate.coerceIn(0.7f, 1.6f))
-        }
         val id = "pet-" + System.nanoTime()
         val done = CompletableDeferred<Unit>()
         synchronized(ttsWaiters) { ttsWaiters[id] = done }
         try {
-            val queued = withContext(Dispatchers.Main) { engine.speak(clean, TextToSpeech.QUEUE_FLUSH, null, id) }
+            val queued = withContext(Dispatchers.Main) {
+                engine.setPitch(pitch.coerceIn(0.8f, 1.8f))
+                engine.setSpeechRate(rate.coerceIn(0.7f, 1.6f))
+                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
+            }
             if (queued != TextToSpeech.SUCCESS) {
+                Log.w(TAG, "Device TTS speak failed: $queued")
                 withContext(Dispatchers.Main) { runCatching { engine.shutdown() } }
                 tts = null; ttsReady = null
                 return
             }
-            withTimeoutOrNull(25_000L) { done.await() }
+            withTimeoutOrNull(20_000L) { done.await() }
         } finally {
             synchronized(ttsWaiters) { ttsWaiters.remove(id) }
-            abandonFocus()
-            if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
         }
     }
 
@@ -555,7 +860,7 @@ object PetVoiceChat {
                 val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                     .setAudioAttributes(
                         AudioAttributes.Builder()
-                            .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
                             .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                             .build()
                     ).build()

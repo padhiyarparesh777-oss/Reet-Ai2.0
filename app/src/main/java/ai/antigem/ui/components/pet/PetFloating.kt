@@ -922,6 +922,10 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     onTypeChat = {
                         s.menuOpen = false
                         PetVoiceChat.openTextInput()
+                    },
+                    onLiveCall = {
+                        s.menuOpen = false
+                        app?.let { PetVoiceChat.startLiveCall(it) }
                     }
                 )
             }
