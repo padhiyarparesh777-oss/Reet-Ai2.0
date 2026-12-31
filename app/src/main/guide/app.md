@@ -447,3 +447,10 @@ For a Mini App question in Codex, close any open side conversation first. The te
 When adding many images, AntiGem keeps up to 16 MB of encoded previews in a draft. It copies additional resized images as file attachments to the chosen host. For a model that needs images directly, send smaller batches. If the destination changes while files are waiting, return to the intended host and retry any failed chips.
 
 Search Settings for **Pin Quick actions** or **Pin Voice notes** to add a single launcher shortcut. Pinning does not start the microphone or take a screenshot.
+
+## Pet AI backend, compact call card and chat auditor
+Open **Settings → Appearance → Pets → Outside** (or **Pet hub**). Under **Pet AI Backend**, pick **Auto**, **Antigravity**, **Claude Code**, **OpenCode**, **Codex**, **DeepSeek Harness**, or **Custom OpenAI-Compatible API** (with Base URL, Model and a locally stored API key). Use **Test AI Reply** to verify the selected backend.
+
+During a floating live call, the compact draggable mini card shows a scrollable 2–3 line reply with **Mute**, **End**, **Minimize** and **Expand** controls without covering half the screen.
+
+Under **Chat Auditor & Agent Control**, turn on **Auto-Audit on Chat Finish** or tap **Run Full Audit** (or say *"audit chats"*). Flagged errors and unfinished turns appear with an editable fix prompt and target agent. Nothing is sent automatically: review the prompt and tap **Approve & Send**, or use **Delegate New Task** to send a new goal to any enabled agent.

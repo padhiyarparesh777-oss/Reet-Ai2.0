@@ -83,6 +83,18 @@ data class PetSettings(
     val dailyLearnEnabled: Boolean = true,
     /** Personal notes/facts about Tittu that Reet always remembers. */
     val tittuProfile: String = "",
+    /** AI backend for Pet replies: auto, agy, claude, opencode, codex, dsh, or openai_custom. */
+    val petAiBackend: String = PetVoiceChat.AI_AUTO,
+    /** Custom OpenAI-compatible chat base URL (e.g. https://api.groq.com/openai/v1). */
+    val customAiUrl: String = "",
+    /** Custom OpenAI-compatible chat model name. */
+    val customAiModel: String = "",
+    /** Optional extra instructions appended to the Pet's persona when using Custom AI. */
+    val customAiSystemPrompt: String = "",
+    /** Automatically audit a chat when it finishes or errors (Safe mode: always asks before sending fix prompts). */
+    val autoAuditOnFinish: Boolean = true,
+    /** When true, full chat audit also asks the Pet AI backend to analyze flagged chats and draft smarter fix prompts. */
+    val aiDeepAudit: Boolean = true,
     val looks: Map<PetKind, PetLook> = emptyMap(),
     /** The picture pet shown when [kind] is [PetKind.PACK]. */
     val packId: String = "",
@@ -173,6 +185,12 @@ data class PetSettings(
         put("autoCallCheckIn", autoCallOnCheckIn)
         put("dailyLearn", dailyLearnEnabled)
         put("tittuProfile", tittuProfile)
+        put("petAiBackend", petAiBackend)
+        put("customAiUrl", customAiUrl)
+        put("customAiModel", customAiModel)
+        put("customAiSys", customAiSystemPrompt)
+        put("autoAudit", autoAuditOnFinish)
+        put("aiDeepAudit", aiDeepAudit)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
         })
@@ -302,6 +320,22 @@ data class PetSettings(
                     autoCallOnCheckIn = o.optBoolean("autoCallCheckIn", false),
                     dailyLearnEnabled = o.optBoolean("dailyLearn", true),
                     tittuProfile = o.optString("tittuProfile", "").take(1000),
+                    petAiBackend = o.optString("petAiBackend", PetVoiceChat.AI_AUTO).takeIf {
+                        it in setOf(
+                            PetVoiceChat.AI_AUTO,
+                            PetVoiceChat.AI_AGY,
+                            PetVoiceChat.AI_CLAUDE,
+                            PetVoiceChat.AI_OPENCODE,
+                            PetVoiceChat.AI_CODEX,
+                            PetVoiceChat.AI_DSH,
+                            PetVoiceChat.AI_CUSTOM_OPENAI
+                        )
+                    } ?: PetVoiceChat.AI_AUTO,
+                    customAiUrl = o.optString("customAiUrl", "").take(240),
+                    customAiModel = o.optString("customAiModel", "").take(120),
+                    customAiSystemPrompt = o.optString("customAiSys", "").take(800),
+                    autoAuditOnFinish = o.optBoolean("autoAudit", true),
+                    aiDeepAudit = o.optBoolean("aiDeepAudit", true),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

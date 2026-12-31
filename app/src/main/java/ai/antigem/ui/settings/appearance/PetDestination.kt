@@ -153,6 +153,12 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
         part("jarvis_hub", "card") {
             PetUnifiedJarvisCard(open)
         }
+        part("pet_ai_backend", "card") {
+            PetAiBackendCard(s, prefs::update)
+        }
+        part("pet_chat_auditor", "card") {
+            PetChatAuditorCard(s, prefs::update)
+        }
         part("live_screen_share", "card") {
             PetLiveScreenShareCard(s, prefs::update)
         }

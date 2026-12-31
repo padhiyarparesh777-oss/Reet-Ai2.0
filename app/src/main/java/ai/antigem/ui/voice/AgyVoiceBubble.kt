@@ -62,14 +62,23 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     private var view: ComposeView? = null
     private var params: WindowManager.LayoutParams? = null
 
+    enum class Mode { CIRCLE, MINI, PANEL }
+
+    private val _mode = MutableStateFlow(Mode.MINI)
+    /** Current floating window size: compact [Mode.CIRCLE], draggable [Mode.MINI] card (default), or full [Mode.PANEL]. */
+    val mode: StateFlow<Mode> = _mode.asStateFlow()
+
     private val _expanded = MutableStateFlow(false)
-    /** The panel is open (false: the circle). */
+    /** Kept for compatibility: true when not minimized to the orb circle. */
     val expanded: StateFlow<Boolean> = _expanded.asStateFlow()
 
-    /** The circle's size, and where it sits (kept for the next call). */
+    /** The circle / mini card size, and where it sits (kept for the next call). */
     private var circleSize = IntSize.Zero
+    private var miniSize = IntSize.Zero
     private var dockRight = true
     private var lastY: Int? = null
+    private var miniX: Int? = null
+    private var miniY: Int? = null
 
     /** The call it is showing (its start time), and what that call has done so far. */
     private var callKey = 0L
@@ -103,54 +112,73 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
 
     private fun follow(st: AgyVoiceCall.State, on: Boolean, appVisible: Boolean) {
         if (st.active && st.startedAtWall != callKey) {
-            // a new call
+            // a new call starts in compact MINI mode (never blocks half the screen!)
             callKey = st.startedAtWall
             hiddenByUser = false
-            setExpanded(openNext)
+            setMode(Mode.MINI)
             openNext = false
         }
         if (st.phase == AgyVoiceCall.Phase.FAILED && lastPhase != AgyVoiceCall.Phase.FAILED) {
-            // say why, even when it was hidden
+            // show compact failure card with Retry/Close even when hidden
             hiddenByUser = false
-            setExpanded(true)
+            setMode(Mode.MINI)
         }
         lastPhase = st.phase
-        // the app shows the call itself; leaving it again shows the circle
-        if (appVisible && st.active && st.phase != AgyVoiceCall.Phase.FAILED) setExpanded(false)
+        // the app shows the call itself; leaving it again shows the compact mini card
+        if (appVisible && st.active && st.phase != AgyVoiceCall.Phase.FAILED) setMode(Mode.MINI)
         if (st.active && on && !appVisible && !hiddenByUser) show() else hide()
     }
 
-    private fun setExpanded(open: Boolean) {
-        if (_expanded.value == open) return
-        _expanded.value = open
+    private fun setMode(next: Mode) {
+        if (_mode.value == next) return
+        _mode.value = next
+        _expanded.value = next != Mode.CIRCLE
         val v = view ?: return
         val p = params ?: return
         layout(p)
         runCatching { wm?.updateViewLayout(v, p) }
     }
 
-    /** The window's size and place: the panel on the lower half, or the circle against its side. */
+    private fun setExpanded(open: Boolean) {
+        setMode(if (open) Mode.MINI else Mode.CIRCLE)
+    }
+
+    /** The window's size and place: compact draggable [Mode.MINI] card, full [Mode.PANEL], or orb [Mode.CIRCLE]. */
     private fun layout(p: WindowManager.LayoutParams) {
         val screen = (app ?: return).resources.displayMetrics
+        val dp = screen.density
         val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
-        if (_expanded.value) {
-            val dp = screen.density
-            p.width = WindowManager.LayoutParams.MATCH_PARENT
-            p.height = (screen.heightPixels * 0.52f).toInt()
-                .coerceAtLeast((360 * dp).toInt())
-                .coerceAtMost(screen.heightPixels - (80 * dp).toInt())
-            p.gravity = Gravity.BOTTOM
-            p.x = 0
-            p.y = 0
-            // like the call screen in the app: the screen stays on while the panel is up
-            p.flags = baseFlags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-        } else {
-            p.width = WindowManager.LayoutParams.WRAP_CONTENT
-            p.height = WindowManager.LayoutParams.WRAP_CONTENT
-            p.gravity = Gravity.TOP or Gravity.START
-            p.x = if (dockRight) maxOf(0, screen.widthPixels - circleSize.width) else 0
-            p.y = (lastY ?: (screen.heightPixels / 3)).coerceIn(0, maxOf(0, screen.heightPixels - circleSize.height))
-            p.flags = baseFlags
+        when (_mode.value) {
+            Mode.PANEL -> {
+                p.width = WindowManager.LayoutParams.MATCH_PARENT
+                p.height = (screen.heightPixels * 0.52f).toInt()
+                    .coerceAtLeast((360 * dp).toInt())
+                    .coerceAtMost(screen.heightPixels - (80 * dp).toInt())
+                p.gravity = Gravity.BOTTOM
+                p.x = 0
+                p.y = 0
+                p.flags = baseFlags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            }
+            Mode.MINI -> {
+                val cardW = if (miniSize.width > 0) miniSize.width else (288 * dp).toInt()
+                val cardH = if (miniSize.height > 0) miniSize.height else (160 * dp).toInt()
+                p.width = WindowManager.LayoutParams.WRAP_CONTENT
+                p.height = WindowManager.LayoutParams.WRAP_CONTENT
+                p.gravity = Gravity.TOP or Gravity.START
+                val defX = (screen.widthPixels - cardW) / 2
+                val defY = (72 * dp).toInt()
+                p.x = (miniX ?: defX).coerceIn(0, maxOf(0, screen.widthPixels - cardW))
+                p.y = (miniY ?: defY).coerceIn(0, maxOf(0, screen.heightPixels - cardH))
+                p.flags = baseFlags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            }
+            Mode.CIRCLE -> {
+                p.width = WindowManager.LayoutParams.WRAP_CONTENT
+                p.height = WindowManager.LayoutParams.WRAP_CONTENT
+                p.gravity = Gravity.TOP or Gravity.START
+                p.x = if (dockRight) maxOf(0, screen.widthPixels - circleSize.width) else 0
+                p.y = (lastY ?: (screen.heightPixels / 3)).coerceIn(0, maxOf(0, screen.heightPixels - circleSize.height))
+                p.flags = baseFlags
+            }
         }
     }
 
@@ -172,35 +200,59 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
             setViewTreeSavedStateRegistryOwner(this@AgyVoiceBubble)
             setContent {
                 ai.antigem.i18n.ProvideAppLanguageDirection {
-                    val open by expanded.collectAsState()
+                    val curMode by mode.collectAsState()
                     val vm = remember { ChatViewModelHolder.peek() }
                     val running by (vm?.isCurrentChatActivelyRunning ?: notRunning).collectAsState()
                     val chat by (vm?.currentConversation ?: noChat).collectAsState()
                     val st by AgyVoiceCall.state.collectAsState()
-                    if (open) {
-                        AgyVoiceFloatingPanel(
-                            agentWorking = running && chat?.id == st.conversationId,
-                            onMinimize = { setExpanded(false) },
-                            onHide = {
-                                hiddenByUser = true
-                                scope.launch { hide() }
-                            },
-                            onOpenApp = { openApp() },
-                            onRetry = {
-                                openPanelForNextCall()
-                                AgyVoiceCall.retry(a)
-                            }
-                        )
-                    } else {
-                        AgyVoiceFloatingCircle(
-                            onTap = { setExpanded(true) },
-                            onDrag = { dx, dy -> moveBy(dx, dy) },
-                            onDragEnd = { dock() },
-                            onSize = {
-                                circleSize = it
-                                placeCircle()
-                            }
-                        )
+                    when (curMode) {
+                        Mode.PANEL -> {
+                            AgyVoiceFloatingPanel(
+                                agentWorking = running && chat?.id == st.conversationId,
+                                onMinimize = { setMode(Mode.MINI) },
+                                onHide = {
+                                    hiddenByUser = true
+                                    scope.launch { hide() }
+                                },
+                                onOpenApp = { openApp() },
+                                onRetry = {
+                                    openPanelForNextCall()
+                                    AgyVoiceCall.retry(a)
+                                }
+                            )
+                        }
+                        Mode.MINI -> {
+                            AgyVoiceFloatingMiniCard(
+                                agentWorking = running && chat?.id == st.conversationId,
+                                onMinimize = { setMode(Mode.CIRCLE) },
+                                onExpand = { setMode(Mode.PANEL) },
+                                onHide = {
+                                    hiddenByUser = true
+                                    scope.launch { hide() }
+                                },
+                                onRetry = {
+                                    openPanelForNextCall()
+                                    AgyVoiceCall.retry(a)
+                                },
+                                onDrag = { dx, dy -> moveBy(dx, dy) },
+                                onDragEnd = { },
+                                onSize = {
+                                    miniSize = it
+                                    placeCircle()
+                                }
+                            )
+                        }
+                        Mode.CIRCLE -> {
+                            AgyVoiceFloatingCircle(
+                                onTap = { setMode(Mode.MINI) },
+                                onDrag = { dx, dy -> moveBy(dx, dy) },
+                                onDragEnd = { dock() },
+                                onSize = {
+                                    circleSize = it
+                                    placeCircle()
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -225,18 +277,26 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     }
 
     private fun moveBy(dx: Float, dy: Float) {
-        if (_expanded.value) return
+        if (_mode.value == Mode.PANEL) return
         val v = view ?: return
         val p = params ?: return
         val screen = (app ?: return).resources.displayMetrics
-        p.x = (p.x + dx.toInt()).coerceIn(0, maxOf(0, screen.widthPixels - circleSize.width))
-        p.y = (p.y + dy.toInt()).coerceIn(0, maxOf(0, screen.heightPixels - circleSize.height))
-        lastY = p.y
+        val w = if (_mode.value == Mode.MINI) miniSize.width else circleSize.width
+        val h = if (_mode.value == Mode.MINI) miniSize.height else circleSize.height
+        p.x = (p.x + dx.toInt()).coerceIn(0, maxOf(0, screen.widthPixels - w))
+        p.y = (p.y + dy.toInt()).coerceIn(0, maxOf(0, screen.heightPixels - h))
+        if (_mode.value == Mode.MINI) {
+            miniX = p.x
+            miniY = p.y
+        } else {
+            lastY = p.y
+        }
         runCatching { wm?.updateViewLayout(v, p) }
     }
 
     /** Let go after a drag: the circle docks to the nearer side. */
     private fun dock() {
+        if (_mode.value != Mode.CIRCLE) return
         val p = params ?: return
         val screen = (app ?: return).resources.displayMetrics
         dockRight = p.x + circleSize.width / 2 > screen.widthPixels / 2
@@ -244,9 +304,9 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
         placeCircle()
     }
 
-    /** Keeps the circle against its side and on screen (its size is known after it is drawn). */
+    /** Keeps the circle/mini card on screen (its size is known after it is drawn). */
     private fun placeCircle() {
-        if (_expanded.value) return
+        if (_mode.value == Mode.PANEL) return
         val v = view ?: return
         val p = params ?: return
         layout(p)

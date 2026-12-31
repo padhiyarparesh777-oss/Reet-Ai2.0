@@ -265,6 +265,10 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
             }
         }
         Spacer(Modifier.height(SettingsGap))
+        PetAiBackendCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
+        PetChatAuditorCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
         PetLiveScreenShareCard(s, update)
         Spacer(Modifier.height(SettingsGap))
         PetLiveAwarenessCard(s, update)
@@ -280,6 +284,414 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
         PetLiveCallCard(s, update)
         Spacer(Modifier.height(SettingsGap))
         PetVoiceCard(s, update)
+    }
+}
+
+/**
+ * Multi-AI backend picker for the Pet: lets Tittu switch from Antigravity to Claude Code, OpenCode, Codex,
+ * DeepSeek Harness, or any Custom OpenAI-compatible API (Gemini, Groq, OpenRouter, Ollama, etc.).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PetAiBackendCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    var aiUrl by remember(s.customAiUrl) { mutableStateOf(s.customAiUrl) }
+    var aiModel by remember(s.customAiModel) { mutableStateOf(s.customAiModel) }
+    var aiSys by remember(s.customAiSystemPrompt) { mutableStateOf(s.customAiSystemPrompt) }
+    var aiKey by remember { mutableStateOf(ai.antigem.ui.components.pet.PetVoiceChat.getCustomAiKey(context)) }
+    var testStatus by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+
+    val backendOptions = listOf(
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_AUTO to "Auto (Active / Jarvis)",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_AGY to "Antigravity",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_CLAUDE to "Claude Code",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_OPENCODE to "OpenCode",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_CODEX to "Codex",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_DSH to "DeepSeek Harness",
+        ai.antigem.ui.components.pet.PetVoiceChat.AI_CUSTOM_OPENAI to "Custom OpenAI-Compatible API"
+    )
+
+    SettingsCardRow {
+        SettingsGroupLabel("Pet AI Backend (Use Any AI)")
+        Text(
+            "Choose which AI powers Reet's replies & chat audits instead of only Antigravity.",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SettingsChoice("Pet AI Provider", s.petAiBackend, backendOptions) { v ->
+            update { it.copy(petAiBackend = v) }
+            ai.antigem.ui.components.pet.PetVoiceChat.resetPetChat()
+            testStatus = null
+        }
+        if (s.petAiBackend == ai.antigem.ui.components.pet.PetVoiceChat.AI_CUSTOM_OPENAI) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "Quick presets",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            val presets = listOf(
+                Triple("Gemini", "https://generativelanguage.googleapis.com/v1beta/openai", "gemini-2.5-flash"),
+                Triple("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
+                Triple("OpenRouter", "https://openrouter.ai/api/v1", "google/gemini-2.5-flash"),
+                Triple("Ollama", "http://localhost:11434/v1", "qwen2.5:7b")
+            )
+            FlowRow(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                presets.forEach { (label, url, model) ->
+                    FilterChip(
+                        selected = aiUrl.trim().equals(url, ignoreCase = true),
+                        onClick = {
+                            aiUrl = url
+                            aiModel = model
+                            update { it.copy(customAiUrl = url, customAiModel = model) }
+                            ai.antigem.ui.components.pet.PetVoiceChat.resetPetChat()
+                        },
+                        label = { Text(label, maxLines = 1) }
+                    )
+                }
+            }
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = aiUrl,
+                    onValueChange = {
+                        aiUrl = it
+                        update { st -> st.copy(customAiUrl = it) }
+                    },
+                    label = { Text("Base URL (OpenAI-compatible)") },
+                    placeholder = { Text("https://api.openai.com/v1") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiKey,
+                    onValueChange = {
+                        aiKey = it
+                        ai.antigem.ui.components.pet.PetVoiceChat.setCustomAiKey(context, it)
+                    },
+                    label = { Text("API Key (stored locally, optional for Ollama)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiModel,
+                    onValueChange = {
+                        aiModel = it
+                        update { st -> st.copy(customAiModel = it) }
+                    },
+                    label = { Text("Model Name") },
+                    placeholder = { Text("gpt-4o-mini / gemini-2.5-flash") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = aiSys,
+                    onValueChange = {
+                        aiSys = it.take(800)
+                        update { st -> st.copy(customAiSystemPrompt = it.take(800)) }
+                    },
+                    label = { Text("Extra System Instructions (Optional)") },
+                    minLines = 2,
+                    maxLines = 4,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    testing = true
+                    testStatus = "Testing..."
+                    ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                    ai.antigem.ui.components.pet.PetVoiceChat.testAi(
+                        s.copy(
+                            customAiUrl = aiUrl,
+                            customAiModel = aiModel,
+                            customAiSystemPrompt = aiSys
+                        )
+                    ) { res ->
+                        testing = false
+                        testStatus = res
+                    }
+                },
+                enabled = !testing,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (testing) "Testing..." else "Test AI Reply")
+            }
+            OutlinedButton(
+                onClick = {
+                    ai.antigem.ui.components.pet.PetVoiceChat.resetPetChat()
+                    testStatus = "Pet chat memory reset."
+                },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Reset Chat")
+            }
+        }
+        testStatus?.let {
+            Text(
+                it.take(240),
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (it.startsWith("Error", ignoreCase = true)) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * Safe Chat Auditor & Agent Delegator: scans recent chats for errors/unfinished turns,
+ * drafts editable fix prompts, and ALWAYS waits for Tittu's explicit approval before sending.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PetChatAuditorCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    val findings by ai.antigem.ui.components.pet.PetChatAuditor.findings.collectAsState()
+    val auditing by ai.antigem.ui.components.pet.PetChatAuditor.auditing.collectAsState()
+    val status by ai.antigem.ui.components.pet.PetChatAuditor.statusText.collectAsState()
+    val lastTime by ai.antigem.ui.components.pet.PetChatAuditor.lastAuditTime.collectAsState()
+    var delegateGoal by remember { mutableStateOf("") }
+    var delegateAgent by remember { mutableStateOf(ai.antigem.domain.model.AgentKind.AGY) }
+    var delegateStatus by remember { mutableStateOf<String?>(null) }
+
+    val pendingFindings = findings.filter { it.status == ai.antigem.ui.components.pet.PetChatAuditor.Status.PENDING }
+    val resolvedCount = findings.size - pendingFindings.size
+    val agentChoices = listOf(
+        ai.antigem.domain.model.AgentKind.AGY,
+        ai.antigem.domain.model.AgentKind.CLAUDE,
+        ai.antigem.domain.model.AgentKind.OPENCODE,
+        ai.antigem.domain.model.AgentKind.CODEX,
+        ai.antigem.domain.model.AgentKind.DSH
+    )
+
+    SettingsCardRow {
+        SettingsGroupLabel("Chat Auditor & Agent Control (Safe Mode)")
+        Text(
+            "Audits chats on demand or when a task finishes, drafts fix prompts, and asks your approval before sending anything to an agent.",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            buildString {
+                append(status)
+                if (lastTime.isNotBlank()) append(" • Last: $lastTime")
+            },
+            Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary
+        )
+        SettingsSwitch(
+            "Auto-Audit on Chat Finish / Error",
+            s.autoAuditOnFinish,
+            { v -> update { it.copy(autoAuditOnFinish = v) } },
+            hint = "Automatically checks finished chats and queues issues here for your approval"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "AI Deep Audit (Smarter Fix Prompts)",
+            s.aiDeepAudit,
+            { v -> update { it.copy(aiDeepAudit = v) } },
+            hint = "Uses your selected Pet AI Backend to refine detected issues & prompts"
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    ai.antigem.ui.components.pet.PetChatAuditor.auditAll(
+                        context,
+                        ai.antigem.ui.components.pet.PetVoiceChat.currentVm(),
+                        s
+                    )
+                },
+                enabled = !auditing,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (auditing) "Auditing..." else "Run Full Audit")
+            }
+            if (resolvedCount > 0) {
+                OutlinedButton(
+                    onClick = { ai.antigem.ui.components.pet.PetChatAuditor.clearResolved() },
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Clear ($resolvedCount)")
+                }
+            }
+        }
+        if (pendingFindings.isNotEmpty()) {
+            SettingsRule()
+            Text(
+                "Pending Fixes (${pendingFindings.size})",
+                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold
+            )
+            pendingFindings.forEach { f ->
+                var promptText by remember(f.id) { mutableStateOf(f.suggestedPrompt) }
+                val sevColor = when (f.severity) {
+                    ai.antigem.ui.components.pet.PetChatAuditor.Severity.ERROR -> Color(0xFFEF4444)
+                    ai.antigem.ui.components.pet.PetChatAuditor.Severity.WARN -> Color(0xFFF59E0B)
+                    ai.antigem.ui.components.pet.PetChatAuditor.Severity.INFO -> Color(0xFF3B82F6)
+                }
+                Surface(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 5.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, sevColor.copy(alpha = 0.45f))
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(Modifier.size(8.dp).clip(CircleShape).background(sevColor))
+                            Text(
+                                f.chatTitle,
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Text(
+                                f.agent.name,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            f.problem,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        OutlinedTextField(
+                            value = promptText,
+                            onValueChange = {
+                                promptText = it
+                                ai.antigem.ui.components.pet.PetChatAuditor.updatePrompt(f.id, it)
+                            },
+                            label = { Text("Fix prompt (edit before sending)") },
+                            minLines = 2,
+                            maxLines = 4,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            agentChoices.forEach { ag ->
+                                FilterChip(
+                                    selected = f.targetAgent == ag,
+                                    onClick = { ai.antigem.ui.components.pet.PetChatAuditor.updateTargetAgent(f.id, ag) },
+                                    label = { Text(ag.name, maxLines = 1) }
+                                )
+                            }
+                        }
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Button(
+                                onClick = { ai.antigem.ui.components.pet.PetChatAuditor.approveAndSend(f.id) },
+                                modifier = Modifier.weight(1f),
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Approve & Send")
+                            }
+                            OutlinedButton(
+                                onClick = { ai.antigem.ui.components.pet.PetChatAuditor.dismiss(f.id) },
+                                shape = RoundedCornerShape(10.dp)
+                            ) {
+                                Text("Dismiss")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SettingsRule()
+        Text(
+            "Delegate New Task to Agent",
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 2.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            agentChoices.forEach { ag ->
+                FilterChip(
+                    selected = delegateAgent == ag,
+                    onClick = { delegateAgent = ag },
+                    label = { Text(ag.name, maxLines = 1) }
+                )
+            }
+        }
+        OutlinedTextField(
+            value = delegateGoal,
+            onValueChange = { delegateGoal = it },
+            label = { Text("Task prompt for ${delegateAgent.name}") },
+            placeholder = { Text("e.g. Check build errors and fix missing imports...") },
+            minLines = 2,
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
+            horizontalArrangement = Arrangement.End
+        ) {
+            Button(
+                onClick = {
+                    val goal = delegateGoal.trim()
+                    if (goal.isEmpty()) {
+                        delegateStatus = "Write a prompt first."
+                        return@Button
+                    }
+                    ai.antigem.ui.components.pet.PetChatAuditor.delegateNewTask(delegateAgent, goal) { ok, msg ->
+                        delegateStatus = msg
+                        if (ok) delegateGoal = ""
+                    }
+                },
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Send Task to ${delegateAgent.name}")
+            }
+        }
+        delegateStatus?.let {
+            Text(
+                it,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Text(
+            "Voice commands: say \"audit chats\" or \"audit report\". Nothing is ever sent without your tap on Approve & Send.",
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

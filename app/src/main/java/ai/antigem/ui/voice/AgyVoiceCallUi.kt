@@ -41,6 +41,7 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -990,6 +991,200 @@ fun AgyVoiceFloatingCircle(
                     Modifier.align(Alignment.BottomEnd).size(20.dp).clip(CircleShape).background(CallRed),
                     contentAlignment = Alignment.Center
                 ) { Icon(Icons.Rounded.MicOff, L.voice.agyVoiceCallUi.muted, tint = Color.White, modifier = Modifier.size(12.dp)) }
+            }
+        }
+    }
+}
+
+/**
+ * Compact draggable mini call card ([AgyVoiceBubble]): ~288dp wide so answers never cover the whole screen.
+ * Shows the latest 2–3 lines of reply in a scrollable strip + quick Mute, Audio Output, End, Minimize & Expand controls.
+ */
+@Composable
+fun AgyVoiceFloatingMiniCard(
+    agentWorking: Boolean,
+    onMinimize: () -> Unit,
+    onExpand: () -> Unit,
+    onHide: () -> Unit,
+    onRetry: () -> Unit,
+    onDrag: (dx: Float, dy: Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onSize: (IntSize) -> Unit
+) {
+    val st by AgyVoiceCall.state.collectAsState()
+    if (!st.active) return
+    val voice = AgyVoicePreferences.voiceOf(st.voice)
+    val clock = rememberCallClock(st.connectedAt)
+    val level by AgyVoiceCall.voiceLevel.collectAsState()
+    val mic by AgyVoiceCall.micLevel.collectAsState()
+    val pulse by animateFloatAsState(1f + 0.25f * max(level, if (st.muted) 0f else mic * 0.7f), tween(120), label = "miniOrb")
+    val failed = st.phase == Phase.FAILED
+    val latestLine = st.lines.lastOrNull { it.text.isNotBlank() }
+    val scroll = rememberScrollState()
+    LaunchedEffect(latestLine?.key, latestLine?.text) {
+        scroll.animateScrollTo(scroll.maxValue)
+    }
+    val dragHeader = rememberBubbleDrag(onTap = {}, onDrag = onDrag, onDragEnd = onDragEnd)
+    Surface(
+        modifier = Modifier
+            .onSizeChanged(onSize)
+            .widthIn(min = 248.dp, max = 296.dp),
+        shape = RoundedCornerShape(20.dp),
+        color = Color.Transparent,
+        shadowElevation = 10.dp,
+        border = BorderStroke(1.dp, rgb(voice.core).copy(alpha = 0.45f))
+    ) {
+        Column(
+            Modifier
+                .background(Brush.verticalGradient(listOf(rgb(voice.deep).copy(alpha = 0.96f), Ink.copy(alpha = 0.95f))))
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+        ) {
+            // Compact draggable header
+            Row(
+                Modifier.fillMaxWidth().then(dragHeader),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    Modifier
+                        .size(18.dp)
+                        .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                        .clip(CircleShape)
+                        .background(Brush.radialGradient(listOf(rgb(voice.glint), rgb(voice.core), rgb(voice.deep))))
+                )
+                Spacer(Modifier.width(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        st.title.ifBlank { if (st.provider == AgyVoiceCall.Provider.CODEX) "Codex" else "Reet Call" },
+                        color = Color.White,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        clock ?: statusLine(st, agentWorking),
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 10.5.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                IconButton(onClick = { if (failed) AgyVoiceCall.end() else onMinimize() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, L.voice.agyVoiceCallUi.minimize, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                }
+                IconButton(onClick = onExpand, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, L.common.open, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                }
+                IconButton(onClick = onHide, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Rounded.VisibilityOff, L.voice.agyVoiceCallUi.hideForThisCall, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                }
+            }
+            // Compact 2-3 line scrollable reply area so long responses never block the screen
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 8.dp)
+                    .heightIn(min = 24.dp, max = 66.dp)
+                    .verticalScroll(scroll)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                val displayText = when {
+                    failed -> st.error?.ifBlank { L.voice.agyVoiceCallUi.callEnded } ?: L.voice.agyVoiceCallUi.callEnded
+                    latestLine != null -> {
+                        val who = if (latestLine.role == AgyVoiceCall.Role.USER) "Tittu: " else "Reet: "
+                        who + latestLine.text
+                    }
+                    else -> statusLine(st, agentWorking)
+                }
+                Text(
+                    displayText,
+                    color = if (failed) Color(0xFFFFB4B4) else Color.White.copy(alpha = 0.9f),
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+            // Compact controls row
+            if (failed) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Surface(
+                        onClick = onRetry,
+                        shape = RoundedCornerShape(10.dp),
+                        color = rgb(voice.core).copy(alpha = 0.3f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            L.common.tryAgain,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 7.dp)
+                        )
+                    }
+                    Surface(
+                        onClick = { AgyVoiceCall.end() },
+                        shape = RoundedCornerShape(10.dp),
+                        color = CallRed.copy(alpha = 0.9f),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            L.common.close,
+                            color = Color.White,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.padding(vertical = 7.dp)
+                        )
+                    }
+                }
+            } else {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        onClick = { AgyVoiceCall.toggleMute() },
+                        shape = CircleShape,
+                        color = if (st.muted) CallRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                        modifier = Modifier.size(36.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                if (st.muted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                                if (st.muted) L.common.unmute else L.common.mute,
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                    Text(
+                        if (st.muted) "Muted" else if (st.agentSpeaking) "Speaking…" else if (agentWorking) "Working…" else "Listening",
+                        color = Color.White.copy(alpha = 0.65f),
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        textAlign = TextAlign.Center
+                    )
+                    Surface(
+                        onClick = { AgyVoiceCall.end() },
+                        shape = RoundedCornerShape(18.dp),
+                        color = CallRed,
+                        modifier = Modifier.height(36.dp)
+                    ) {
+                        Row(
+                            Modifier.padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(Icons.Rounded.CallEnd, L.voice.agyVoiceCallUi.endCall, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Text("End", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
             }
         }
     }

@@ -61,6 +61,7 @@ import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -83,12 +84,22 @@ object PetVoiceChat {
     private const val KEY_CHAT_ID = "chat_id"
     private const val KEY_CHAT_AGENT = "chat_agent"
     private const val KEY_CUSTOM_TTS_KEY = "custom_tts_api_key"
+    private const val KEY_CUSTOM_AI_KEY = "custom_ai_api_key"
     private const val REPLY_TIMEOUT_MS = 40_000L
     private const val TTS_CHUNK_CHARS = 165
+    private const val MAX_CUSTOM_HISTORY = 16
 
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
     const val VOICE_CUSTOM_OPENAI = "openai_custom"
+
+    const val AI_AUTO = "auto"
+    const val AI_AGY = "agy"
+    const val AI_CLAUDE = "claude"
+    const val AI_OPENCODE = "opencode"
+    const val AI_CODEX = "codex"
+    const val AI_DSH = "dsh"
+    const val AI_CUSTOM_OPENAI = "openai_custom"
 
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -141,6 +152,9 @@ object PetVoiceChat {
     private var openCode: OpenCodeChatBackend? = null
     private var codex: CodexChatBackend? = null
     private var dsh: DshChatBackend? = null
+    private val customHistory = mutableListOf<Pair<String, String>>()
+
+    fun currentVm(): ChatViewModel? = vmRef
 
     fun init(context: Context, vm: ChatViewModel? = null) {
         app = context.applicationContext
@@ -256,14 +270,20 @@ object PetVoiceChat {
         cur.contains(context.packageName, ignoreCase = true)
     }.getOrDefault(false)
 
-    /** Listens for completed Antigravity / agent tasks: announces aloud and optionally starts a Live Call. */
+    /** Listens for completed Antigravity / agent tasks: announces aloud, auto-audits issues, and optionally starts a Live Call. */
     private fun startCompletionWatcher(ctx: Context) {
         scope.launch {
             ChatCompletionMonitor.events.collect { conv ->
                 val rawJson = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
                 val settings = PetSettings.fromJson(rawJson)
-                if (!settings.autoAnnounceDone && !settings.autoCallOnDone) return@collect
                 val label = conv.title.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Task"
+                if (settings.autoAuditOnFinish) {
+                    PetChatAuditor.auditSingle(ctx, vmRef, conv, settings) { finding ->
+                        val alert = "Tittu! $label mein issue mila (${finding.severity.name}). Approve karke fix bhej do!"
+                        showExternalMessage(alert, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                    }
+                }
+                if (!settings.autoAnnounceDone && !settings.autoCallOnDone) return@collect
                 if (settings.autoCallOnDone && !AgyVoiceCall.state.value.inCall) {
                     showBubble("Tittu! $label complete! Call laga rahi hoon...", 3500L)
                     startLiveCall(ctx)
@@ -301,9 +321,21 @@ object PetVoiceChat {
         p.edit().putString(KEY_CUSTOM_TTS_KEY, key.trim()).apply()
     }
 
-    /** Clears saved pet chat id so the next message starts fresh with the Reet / Tittu persona. */
+    /** Securely stores the optional custom OpenAI-compatible chat AI API key outside petSettingsJson. */
+    fun getCustomAiKey(context: Context): String {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        return p.getString(KEY_CUSTOM_AI_KEY, "").orEmpty()
+    }
+
+    fun setCustomAiKey(context: Context, key: String) {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        p.edit().putString(KEY_CUSTOM_AI_KEY, key.trim()).apply()
+    }
+
+    /** Clears saved pet chat id and custom AI history so the next message starts fresh with the Reet / Tittu persona. */
     fun resetPetChat() {
         prefs?.edit()?.remove(KEY_CHAT_ID)?.remove(KEY_CHAT_AGENT)?.apply()
+        synchronized(customHistory) { customHistory.clear() }
     }
 
     fun isAccessibilityReady(): Boolean = AndroidAutomation.isServiceRunning()
@@ -420,6 +452,28 @@ object PetVoiceChat {
         }
     }
 
+    /** Sends a quick test prompt to whichever AI backend is selected for the Pet. */
+    fun testAi(settings: PetSettings, onResult: (String) -> Unit) {
+        activeJob?.cancel()
+        activeJob = scope.launch {
+            _phase.value = Phase.THINKING
+            showBubble("AI test kar rahi hoon... 💭")
+            val ctx = app
+            val reply = if (ctx == null) {
+                "Pet not initialized yet"
+            } else {
+                runCatching {
+                    withContext(Dispatchers.IO) {
+                        askRawText(ctx, "Say hi to Tittu in one cute short Hinglish sentence (under 15 words) and mention you are ready.", settings)
+                    }
+                }.getOrElse { "Error: ${it.message ?: "connection failed"}" }
+            }
+            _phase.value = Phase.IDLE
+            showBubble(reply.take(200), 5000L)
+            onResult(reply)
+        }
+    }
+
     fun stopAll(clearBubble: Boolean = true) {
         activeJob?.cancel()
         activeJob = null
@@ -500,6 +554,19 @@ object PetVoiceChat {
 
     private suspend fun handleUserRequest(userText: String, settings: PetSettings) {
         val ctx = app
+        val lower = userText.lowercase(Locale.ROOT).trim()
+        // Built-in Chat Auditor voice commands (safe confirm mode: never auto-sends fixes!)
+        if (ctx != null && Regex("""\b(audit\s+chats?|saari?\s+chat\s+check|chat\s+audit|audit\s+karo|check\s+all\s+chats?)\b""").containsMatchIn(lower)) {
+            showBubble("Saari chats audit kar rahi hoon... 🔍")
+            PetChatAuditor.auditAll(ctx, vmRef, settings) { summary ->
+                scope.launch { replyAndSpeak(summary, settings) }
+            }
+            return
+        }
+        if (Regex("""\b(audit\s+report|pending\s+fix(?:es)?|kya\s+issue\s+mila)\b""").containsMatchIn(lower)) {
+            replyAndSpeak(PetChatAuditor.compactVoiceSummary(), settings)
+            return
+        }
         if (ctx != null && settings.voiceControl && AndroidAutomation.isServiceRunning()) {
             val quickReply = tryQuickAccessibilityCommand(ctx, userText)
             if (quickReply != null) {
@@ -507,8 +574,8 @@ object PetVoiceChat {
                 return
             }
         }
-        // Connect ALL Jarvis tools/functions when Jarvis Brain is enabled & attached
-        if (settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
+        // If user explicitly picked a dedicated Pet AI backend (not AUTO), honor it directly instead of Jarvis hijacking.
+        if (settings.petAiBackend == AI_AUTO && settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
             showBubble("Jarvis se karwa rahi hoon... ✨", 3000L)
             runCatching { JarvisController.submitText(userText) }
                 .onSuccess { return }
@@ -631,9 +698,20 @@ object PetVoiceChat {
 
     // ------------------------------------------------------------------ connected AI agent
 
-    private fun pickAgent(): AgentKind? {
+    private fun pickAgent(settings: PetSettings): AgentKind? {
         val vm = vmRef ?: return null
         val enabled = vm.enabledAgents.value
+        val explicit = when (settings.petAiBackend) {
+            AI_AGY -> AgentKind.AGY
+            AI_CLAUDE -> AgentKind.CLAUDE
+            AI_OPENCODE -> AgentKind.OPENCODE
+            AI_CODEX -> AgentKind.CODEX
+            AI_DSH -> AgentKind.DSH
+            else -> null
+        }
+        if (explicit != null) {
+            return explicit.takeIf { it in enabled } ?: explicit
+        }
         val candidates = listOfNotNull(
             JarvisPreferences.agentKind,
             vm.newChatAgent.value,
@@ -644,6 +722,84 @@ object PetVoiceChat {
             AgentKind.DSH
         )
         return candidates.firstOrNull { it != AgentKind.LOCAL && it in enabled }
+    }
+
+    /** Calls the selected Pet AI backend once for arbitrary text (used by Test AI and Chat Auditor). */
+    suspend fun askRawText(ctx: Context, prompt: String, settings: PetSettings): String {
+        if (settings.petAiBackend == AI_CUSTOM_OPENAI) {
+            return callCustomOpenAi(ctx, prompt, settings, useHistory = false, systemOverride = null)
+        }
+        val vm = vmRef ?: error("Open main chat once so Reet can connect to an agent.")
+        val agent = pickAgent(settings) ?: error("Enable at least one AI agent or pick Custom OpenAI API.")
+        return sendAndAwaitReply(ctx, vm, agent, settings.displayName(), prompt, allowActions = false)
+    }
+
+    /** Calls any OpenAI-compatible /chat/completions endpoint (OpenAI, Gemini compat, Groq, OpenRouter, Ollama). */
+    private suspend fun callCustomOpenAi(
+        ctx: Context,
+        userText: String,
+        settings: PetSettings,
+        useHistory: Boolean,
+        systemOverride: String?
+    ): String {
+        val baseUrl = settings.customAiUrl.trim().trimEnd('/')
+        if (baseUrl.isBlank()) error("Set Custom AI Base URL in Settings → Pets")
+        val model = settings.customAiModel.trim()
+        if (model.isBlank()) error("Set Custom AI Model in Settings → Pets")
+        val endpoint = if (baseUrl.endsWith("/chat/completions")) baseUrl else "$baseUrl/chat/completions"
+        val apiKey = getCustomAiKey(ctx)
+        val systemText = buildString {
+            append(systemOverride ?: personaHeader(settings.displayName(), allowActions = settings.voiceControl))
+            if (settings.customAiSystemPrompt.isNotBlank()) {
+                append("\n")
+                append(settings.customAiSystemPrompt.trim())
+            }
+        }
+        val msgs = JSONArray().apply {
+            put(JSONObject().put("role", "system").put("content", systemText))
+            if (useHistory) {
+                synchronized(customHistory) {
+                    customHistory.takeLast(MAX_CUSTOM_HISTORY).forEach { (r, c) ->
+                        put(JSONObject().put("role", r).put("content", c))
+                    }
+                }
+            }
+            put(JSONObject().put("role", "user").put("content", userText))
+        }
+        val payload = JSONObject().apply {
+            put("model", model)
+            put("messages", msgs)
+            put("temperature", 0.5)
+        }.toString()
+        val reply = withContext(Dispatchers.IO) {
+            val rb = Request.Builder()
+                .url(endpoint)
+                .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+            if (apiKey.isNotBlank()) rb.header("Authorization", "Bearer $apiKey")
+            val client = httpClient.newBuilder()
+                .readTimeout(35, TimeUnit.SECONDS)
+                .build()
+            client.newCall(rb.build()).execute().use { resp ->
+                val body = resp.body?.string().orEmpty()
+                if (!resp.isSuccessful) {
+                    error("Custom AI HTTP ${resp.code}: ${body.take(120)}")
+                }
+                val root = JSONObject(body)
+                val choice = root.optJSONArray("choices")?.optJSONObject(0)
+                val content = choice?.optJSONObject("message")?.optString("content")
+                    ?: choice?.optString("text")
+                    ?: ""
+                content.trim().ifBlank { error("Custom AI returned empty reply") }
+            }
+        }
+        if (useHistory) {
+            synchronized(customHistory) {
+                customHistory.add("user" to userText.take(600))
+                customHistory.add("assistant" to reply.take(600))
+                while (customHistory.size > MAX_CUSTOM_HISTORY) customHistory.removeAt(0)
+            }
+        }
+        return reply
     }
 
     private fun shouldAttachScreen(userText: String): Boolean {
@@ -667,11 +823,16 @@ object PetVoiceChat {
         _phase.value = Phase.THINKING
         showBubble("Soch raha hoon... 💭")
 
-        val agent = pickAgent()
-        val vm = vmRef
         val ctx = app
-        if (agent == null || vm == null || ctx == null) {
-            replyAndSpeak("Pehle app mein ek AI agent enable karo!", settings)
+        if (ctx == null) {
+            replyAndSpeak("Abhi ready nahi hoon, ek second ruk jao!", settings)
+            return
+        }
+        val useCustom = settings.petAiBackend == AI_CUSTOM_OPENAI
+        val agent = if (useCustom) null else pickAgent(settings)
+        val vm = vmRef
+        if (!useCustom && (agent == null || vm == null)) {
+            replyAndSpeak("Pehle Settings mein ek AI agent enable karo ya Custom AI set karo!", settings)
             return
         }
 
@@ -693,13 +854,24 @@ object PetVoiceChat {
             else -> ""
         }
 
+        val fullPrompt = userText + phoneAwareness + screenNote
         val rawReply = runCatching {
             withContext(Dispatchers.IO) {
-                sendAndAwaitReply(ctx, vm, agent, name, userText + phoneAwareness + screenNote, canControl)
+                if (useCustom) {
+                    callCustomOpenAi(
+                        ctx,
+                        fullPrompt,
+                        settings,
+                        useHistory = true,
+                        systemOverride = personaHeader(name, canControl)
+                    )
+                } else {
+                    sendAndAwaitReply(ctx, vm!!, agent!!, name, fullPrompt, canControl)
+                }
             }
         }.getOrElse { e ->
             Log.w(TAG, "Pet AI error: ${e.message}")
-            "Oops, abhi connect nahi ho paya! Phir se try karo."
+            "Oops, abhi connect nahi ho paya! Settings mein AI check karo."
         }
 
         // Parse & run optional [[ACTION:{...}]] returned by AI
