@@ -79,6 +79,10 @@ Use the zoom slider to adjust the crop. TalkBack calls it **Picture zoom**. Focu
 
 Open Settings → Appearance → Pets → Customize. Under **Try action**, tap any button to preview a reaction. Tap it again to replay it, or tap another button to switch reactions. For imported pets, **What it does while agents work** also lets you preview each animation state.
 
+## Pet live screen share and control
+
+Open Settings → Appearance → Pets and find **Live Screen Share & Control**. Enable **Accessibility Service** if prompted, then tap **Start Live Share** to capture continuous screen snapshots and live UI context for the pet (or tap **Snapshot** for a single frame). Turn on **Auto-Start on Live Call** to start sharing automatically during live voice calls and stop when the call ends. Adjust **Capture Interval** and **Frame Size**, toggle **Live** / **Stop** from the floating pet menu, or say **start screen share** / **stop screen share**. Capture pauses automatically while Private Space is open.
+
 ## Talk to Jarvis from a floating pet
 
 In **Settings → Appearance → Pets**, turn on **Show pet**. Open **Outside the app** and turn on **Show over other apps**. If **Allow** appears, tap it and grant overlay access in Android. Long-press the pet over another app and tap **Talk**. For a shortcut, set **Double-tap** to **Talk to Jarvis** on the same page.

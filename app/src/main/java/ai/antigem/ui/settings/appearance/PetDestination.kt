@@ -153,6 +153,9 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
         part("jarvis_hub", "card") {
             PetUnifiedJarvisCard(open)
         }
+        part("live_screen_share", "card") {
+            PetLiveScreenShareCard(s, prefs::update)
+        }
         part("live_awareness", "card") {
             PetLiveAwarenessCard(s, prefs::update)
         }

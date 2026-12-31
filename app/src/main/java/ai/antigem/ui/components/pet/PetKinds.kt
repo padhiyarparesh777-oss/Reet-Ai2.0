@@ -65,6 +65,14 @@ data class PetSettings(
     val liveCallControl: Boolean = true,
     /** Let Reet read current foreground app & screen context so she knows what Tittu is doing. */
     val liveScreenWatch: Boolean = true,
+    /** Auto-start live screen share whenever a Live Voice Call starts (stops when the call ends). */
+    val autoShareOnCall: Boolean = true,
+    /** Interval in ms between live screen-share frames (1000, 2000, 3000, 5000). */
+    val screenShareIntervalMs: Int = 2000,
+    /** Max width in px for live screen-share preview & JPEG frames (540, 720, 1080). */
+    val screenShareMaxWidth: Int = 720,
+    /** JPEG compression quality (30..95) for live screen-share frames. */
+    val screenShareQuality: Int = 65,
     /** Proactive "Tittu! Kya kar rahe ho?" check-in interval in hours (0 = off; default 3). */
     val checkInHours: Int = 3,
     /** Skip check-ins during quiet night hours (23:00 - 07:00). */
@@ -156,6 +164,10 @@ data class PetSettings(
         put("defAcc", defaultAgyAccount)
         put("liveCallCtrl", liveCallControl)
         put("liveScreenWatch", liveScreenWatch)
+        put("autoShareOnCall", autoShareOnCall)
+        put("ssIntervalMs", screenShareIntervalMs)
+        put("ssMaxWidth", screenShareMaxWidth)
+        put("ssQuality", screenShareQuality)
         put("checkInHrs", checkInHours)
         put("checkInQuiet", checkInQuietHours)
         put("autoCallCheckIn", autoCallOnCheckIn)
@@ -281,6 +293,10 @@ data class PetSettings(
                     defaultAgyAccount = o.optString("defAcc", "").take(120),
                     liveCallControl = o.optBoolean("liveCallCtrl", true),
                     liveScreenWatch = o.optBoolean("liveScreenWatch", true),
+                    autoShareOnCall = o.optBoolean("autoShareOnCall", true),
+                    screenShareIntervalMs = o.optInt("ssIntervalMs", 2000).coerceIn(1000, 10000),
+                    screenShareMaxWidth = o.optInt("ssMaxWidth", 720).coerceIn(360, 1440),
+                    screenShareQuality = o.optInt("ssQuality", 65).coerceIn(30, 95),
                     checkInHours = o.optInt("checkInHrs", 3).coerceIn(0, 24),
                     checkInQuietHours = o.optBoolean("checkInQuiet", true),
                     autoCallOnCheckIn = o.optBoolean("autoCallCheckIn", false),

@@ -161,6 +161,7 @@ object PetVoiceChat {
         if (!liveCallWatching) {
             liveCallWatching = true
             startLiveCallCommandWatcher(app!!)
+            PetLiveScreenShare.observeLiveCall(app!!)
         }
     }
 
@@ -545,6 +546,16 @@ object PetVoiceChat {
             AndroidAutomation.call(ctx, "android_global_action", JSONObject().put("action", "notifications"))
             return "Notifications khol diye!"
         }
+        // Live Screen Share voice commands
+        if (t.matches(Regex(".*(stop screen share|screen share band|live screen off|live share off|share band).*"))) {
+            PetLiveScreenShare.stop()
+            return "Live screen share band kar diya!"
+        }
+        if (t.matches(Regex(".*(start screen share|share screen|screen share chalu|live screen on|live share on|screen share on).*"))) {
+            val raw = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
+            val ok = PetLiveScreenShare.start(ctx, PetSettings.fromJson(raw))
+            return if (ok) "Live screen share chalu ho gaya!" else "Pehle Accessibility ON karo."
+        }
         // Open app: "open youtube" / "youtube kholo"
         val openMatch = Regex("^(?:open|launch)\\s+(.+)$").find(t)
             ?: Regex("^(.+?)\\s+(?:kholo|khol do|open karo|chalu karo)$").find(t)
@@ -670,10 +681,17 @@ object PetVoiceChat {
         } else if (settings.tittuProfile.isNotBlank()) {
             "\nAbout Tittu: ${settings.tittuProfile.trim().take(500)}"
         } else ""
-        val screenNote = if (canControl && shouldAttachScreen(userText)) {
-            val summary = withContext(Dispatchers.IO) { compactScreenSummary(ctx) }
-            if (summary.isNotBlank()) "\nCurrent screen UI: $summary" else ""
-        } else ""
+        val screenNote = when {
+            PetLiveScreenShare.isSharing.value -> {
+                val live = PetLiveScreenShare.promptContext()
+                if (live.isNotBlank()) "\n$live" else ""
+            }
+            canControl && shouldAttachScreen(userText) -> {
+                val summary = withContext(Dispatchers.IO) { compactScreenSummary(ctx) }
+                if (summary.isNotBlank()) "\nCurrent screen UI: $summary" else ""
+            }
+            else -> ""
+        }
 
         val rawReply = runCatching {
             withContext(Dispatchers.IO) {

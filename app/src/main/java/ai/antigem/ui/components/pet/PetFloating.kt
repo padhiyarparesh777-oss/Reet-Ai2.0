@@ -640,6 +640,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val agentWorking by working.collectAsState()
         val voicePhase by PetVoiceChat.phase.collectAsState()
         val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
+        val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val inputOpen by PetVoiceChat.inputOpen.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
@@ -650,7 +651,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 s.jump(160f)
             }
         }
-        LaunchedEffect(voiceBubble, inputOpen, callState.lines.lastOrNull()?.text, callState.inCall, callCaptionsOn) {
+        LaunchedEffect(voiceBubble, inputOpen, liveSharing, callState.lines.lastOrNull()?.text, callState.inCall, callCaptionsOn) {
             follow(ses)
         }
         PetAttentionEffects(s, s.tuning.agentReact)
@@ -699,6 +700,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val s = ses.sim
         val opacity = ses.settings.opacity
         val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
+        val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
         val callLine = if (callState.inCall && callCaptionsOn) {
@@ -707,12 +709,16 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 "$who: ${ln.text.take(140)}"
             }.orEmpty()
         } else ""
-        val showBubble = callLine.isNotEmpty() || voiceBubble.isNotEmpty() || s.speechVisible
-        val bubbleText = when {
+        val showBubble = callLine.isNotEmpty() || voiceBubble.isNotEmpty() || s.speechVisible || liveSharing
+        val rawBubble = when {
             callLine.isNotEmpty() -> callLine
             voiceBubble.isNotEmpty() -> voiceBubble
-            else -> s.speechText
+            s.speechVisible -> s.speechText
+            else -> ""
         }
+        val bubbleText = if (liveSharing) {
+            if (rawBubble.isNotEmpty()) "🔴 LIVE · $rawBubble" else "🔴 LIVE Screen Share"
+        } else rawBubble
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
@@ -899,6 +905,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     @Composable
     private fun MenuContent(ses: Session) {
         val s = ses.sim
+        val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         Box(
             Modifier
                 .onSizeChanged { size ->
@@ -943,6 +950,20 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     onLiveCall = {
                         s.menuOpen = false
                         app?.let { PetVoiceChat.startLiveCall(it) }
+                    },
+                    screenShareOn = liveSharing,
+                    onToggleScreenShare = {
+                        s.menuOpen = false
+                        if (liveSharing) {
+                            PetLiveScreenShare.stop()
+                            s.say("Live screen share off", 1.8f, force = true)
+                        } else {
+                            app?.let { ctx ->
+                                val ok = PetLiveScreenShare.start(ctx, ses.settings)
+                                s.say(if (ok) "Live screen share ON" else "Enable Accessibility first", 2.2f, force = true)
+                            }
+                        }
+                        follow(ses)
                     }
                 )
             }

@@ -577,7 +577,9 @@ internal fun PetMenu(
     onFloat: (() -> Unit)? = null,
     onTalk: (() -> Unit)? = null,
     onTypeChat: (() -> Unit)? = null,
-    onLiveCall: (() -> Unit)? = null
+    onLiveCall: (() -> Unit)? = null,
+    screenShareOn: Boolean = false,
+    onToggleScreenShare: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -588,10 +590,13 @@ internal fun PetMenu(
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        if (onOpenChat != null || onFloat != null || onTalk != null || onTypeChat != null || onLiveCall != null) {
+        if (onOpenChat != null || onFloat != null || onTalk != null || onTypeChat != null || onLiveCall != null || onToggleScreenShare != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 onTypeChat?.let { MascotMenuChip("⌨️", "Ask", it) }
                 onLiveCall?.let { MascotMenuChip("📞", "Call", it) }
+                onToggleScreenShare?.let {
+                    MascotMenuChip(if (screenShareOn) "🔴" else "🖥️", if (screenShareOn) "Stop" else "Live", it)
+                }
                 if (onLiveCall == null) onTalk?.let { MascotMenuChip("🎙️", L.attention.pet.talk, it) }
                 onOpenChat?.let { MascotMenuChip("💬", L.attention.pet.openChat, it) }
                 if (onTypeChat == null && onLiveCall == null) onFloat?.let { MascotMenuChip("🪟", L.attention.pet.float, it) }

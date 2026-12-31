@@ -9,6 +9,7 @@ import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchDependency
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.shape.CircleShape
@@ -16,6 +17,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
@@ -262,6 +265,8 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
             }
         }
         Spacer(Modifier.height(SettingsGap))
+        PetLiveScreenShareCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
         PetLiveAwarenessCard(s, update)
         Spacer(Modifier.height(SettingsGap))
         PetCheckInCard(s, update)
@@ -357,6 +362,154 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_CHAT) }) { Text("Chat") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_SETUP) }) { Text("Setup") }
         }
+    }
+}
+
+/**
+ * Live Screen Share & Control card for the Pet section.
+ * Uses Accessibility Service (Android 11+) to stream live scaled snapshots + UI tree context
+ * without needing a separate MediaProjection prompt.
+ */
+@Composable
+internal fun PetLiveScreenShareCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var tick by remember { mutableIntStateOf(0) }
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val a11yOk = remember(tick) { ai.antigem.ui.components.pet.PetVoiceChat.isAccessibilityReady() }
+    val isSharing by ai.antigem.ui.components.pet.PetLiveScreenShare.isSharing.collectAsState()
+    val statusText by ai.antigem.ui.components.pet.PetLiveScreenShare.statusText.collectAsState()
+    val frameSize by ai.antigem.ui.components.pet.PetLiveScreenShare.frameSizeText.collectAsState()
+    val lastUpdated by ai.antigem.ui.components.pet.PetLiveScreenShare.lastUpdatedText.collectAsState()
+    val lastError by ai.antigem.ui.components.pet.PetLiveScreenShare.lastError.collectAsState()
+    val previewBmp by ai.antigem.ui.components.pet.PetLiveScreenShare.latestBitmap.collectAsState()
+
+    SettingsCardRow {
+        SettingsGroupLabel("Live Screen Share & Control")
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Box(
+                Modifier.size(10.dp).clip(CircleShape).background(
+                    if (isSharing) Color(0xFFEF4444) else MaterialTheme.colorScheme.outlineVariant
+                )
+            )
+            Text(
+                statusText,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = if (isSharing) Color(0xFFEF4444) else MaterialTheme.colorScheme.onSurface
+            )
+        }
+        val meta = buildList {
+            if (frameSize.isNotBlank()) add(frameSize)
+            if (lastUpdated.isNotBlank()) add("Updated $lastUpdated")
+        }.joinToString(" • ")
+        if (meta.isNotBlank()) {
+            Text(
+                meta,
+                Modifier.padding(horizontal = 16.dp, vertical = 2.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        if (!a11yOk) {
+            Text(
+                "Enable Accessibility Service so the pet can capture live screen frames and tap/scroll/open apps.",
+                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+            TextButton(
+                onClick = { ai.antigem.ui.components.pet.PetVoiceChat.openAccessibilitySettings(context) },
+                modifier = Modifier.padding(horizontal = 8.dp)
+            ) { Text("Allow Accessibility") }
+        }
+        if (!lastError.isNullOrBlank()) {
+            Text(
+                lastError.orEmpty(),
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        previewBmp?.let { bmp ->
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(200.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(Color(0xFF101014)),
+                contentAlignment = Alignment.Center
+            ) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = "Live screen share preview",
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Fit
+                )
+            }
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    if (isSharing) {
+                        ai.antigem.ui.components.pet.PetLiveScreenShare.stop()
+                    } else {
+                        ai.antigem.ui.components.pet.PetLiveScreenShare.start(context, s)
+                    }
+                },
+                enabled = isSharing || a11yOk,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text(if (isSharing) "⏹  Stop Live Share" else "▶  Start Live Share")
+            }
+            OutlinedButton(
+                onClick = { ai.antigem.ui.components.pet.PetLiveScreenShare.captureNow(context, s) },
+                enabled = a11yOk,
+                shape = RoundedCornerShape(12.dp)
+            ) {
+                Text("Snapshot")
+            }
+        }
+        SettingsRule()
+        SettingsSwitch(
+            "Auto-Start on Live Call",
+            s.autoShareOnCall,
+            { v -> update { it.copy(autoShareOnCall = v) } },
+            hint = "Automatically shares live screen snapshots + UI tree during Live Voice Calls and stops when the call ends"
+        )
+        SettingsRule()
+        SettingsChoice(
+            "Capture Interval",
+            s.screenShareIntervalMs,
+            listOf(1000 to "1s", 2000 to "2s", 3000 to "3s", 5000 to "5s")
+        ) { v -> update { it.copy(screenShareIntervalMs = v) } }
+        SettingsRule()
+        SettingsChoice(
+            "Frame Size",
+            s.screenShareMaxWidth,
+            listOf(540 to "Low (540px)", 720 to "Balanced (720px)", 1080 to "Sharp (1080px)")
+        ) { v -> update { it.copy(screenShareMaxWidth = v) } }
+        Text(
+            "Voice commands: say \"start screen share\" or \"stop screen share\", or toggle Live from the floating pet menu. Pauses automatically while Private Space is open.",
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 
