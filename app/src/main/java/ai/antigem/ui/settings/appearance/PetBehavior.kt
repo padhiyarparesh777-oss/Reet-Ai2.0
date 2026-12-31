@@ -287,36 +287,55 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
     val context = LocalContext.current
     LaunchedEffect(Unit) { ai.antigem.data.jarvis.JarvisPreferences.init(context.applicationContext) }
     val jarvisOn by ai.antigem.data.jarvis.JarvisPreferences.enabled.state.collectAsState()
+    val voiceAssistantOn by ai.antigem.data.jarvis.JarvisPreferences.voiceAssistant.state.collectAsState()
     val handsFree by ai.antigem.data.jarvis.JarvisPreferences.handsFree.state.collectAsState()
+    val hotword by ai.antigem.data.jarvis.JarvisPreferences.hotword.state.collectAsState()
     val a11yOk = ai.antigem.ui.components.pet.PetVoiceChat.isAccessibilityReady()
 
     SettingsCardRow {
-        SettingsGroupLabel("Unified Jarvis & Reet Hub")
+        SettingsGroupLabel("Unified Pet = Jarvis Control Center")
         Text(
-            "All Jarvis controls live right here inside Pets — manage voice, wake words, persona, tasks & approvals in one place.",
+            "Jarvis floating orb is merged into the Pet. Control every Jarvis setting right here inside Pets.",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SettingsSwitch(
+            "Jarvis Engine (Master ON/OFF)",
+            jarvisOn,
+            { on ->
+                ai.antigem.data.jarvis.JarvisPreferences.enabled.set(on)
+                ai.antigem.data.jarvis.JarvisPreferences.floating.set(false)
+            },
+            hint = "Runs silently behind the Pet — no separate Jarvis overlay"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Voice Assistant",
+            voiceAssistantOn,
+            { ai.antigem.data.jarvis.JarvisPreferences.voiceAssistant.set(it) },
+            hint = "Allow spoken commands & wake word activation"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Hands-Free Listening",
+            handsFree,
+            { ai.antigem.data.jarvis.JarvisPreferences.handsFree.set(it) },
+            hint = "Keep listening in background (${if (hotword == "phrase") "Wake word ON" else "Tap to talk"})"
         )
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                if (jarvisOn) "Jarvis: ON" else "Jarvis: OFF",
+                if (jarvisOn) "Engine: ON" else "Engine: OFF",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (jarvisOn) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontWeight = FontWeight.SemiBold
             )
             Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                if (handsFree) "Hands-Free: ON" else "Hands-Free: OFF",
-                style = MaterialTheme.typography.labelMedium,
-                color = if (handsFree) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Text(
-                if (a11yOk) "Screen: ON" else "Screen: OFF",
+                if (a11yOk) "Screen Control: ON" else "Screen Control: OFF",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (a11yOk) Color(0xFF22C55E) else MaterialTheme.colorScheme.error
             )
@@ -329,10 +348,13 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
             OutlinedButton(onClick = { open(SettingsSection.JARVIS) }) { Text("Jarvis Home") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_WAKE) }) { Text("Wake Words") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_VOICE) }) { Text("Voice Output") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_LISTEN) }) { Text("Listening") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_PERSONALITY) }) { Text("Personality") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_AGENT) }) { Text("Agent") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_TASKS) }) { Text("Tasks") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_APPROVALS) }) { Text("Approvals") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_SCREEN) }) { Text("Screen") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_CHAT) }) { Text("Chat") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_SETUP) }) { Text("Setup") }
         }
     }
@@ -925,13 +947,12 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsChoice(
-            "Voice Engine",
+            "Live / Natural Voice Engine",
             s.voiceEngine,
             listOf(
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_HINDI to "Hindi / Hinglish (Free Natural)",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_EN_IN to "English India (Free Natural)",
-                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI to "Custom OpenAI-Compatible TTS",
-                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_DEVICE to "Offline Device TTS"
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI to "Custom OpenAI-Compatible TTS"
             )
         ) { v -> update { it.copy(voiceEngine = v) } }
         if (s.voiceEngine == ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI) {

@@ -11,8 +11,6 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
-import android.speech.tts.TextToSpeech
-import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.content.ContextCompat
 import ai.antigem.data.agent.ChatCompletionMonitor
@@ -91,7 +89,6 @@ object PetVoiceChat {
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
     const val VOICE_CUSTOM_OPENAI = "openai_custom"
-    const val VOICE_DEVICE = "device"
 
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING }
 
@@ -136,11 +133,6 @@ object PetVoiceChat {
     }
     @Volatile private var activePlayer: MediaPlayer? = null
     private var tempAudioFile: File? = null
-
-    // Offline fallback Android TTS (fixed: USAGE_MEDIA + Main thread config)
-    private var tts: TextToSpeech? = null
-    private var ttsReady: CompletableDeferred<Boolean>? = null
-    private val ttsWaiters = HashMap<String, CompletableDeferred<Unit>>()
     private var focusRequest: AudioFocusRequest? = null
 
     // Dedicated silent backends for the pet's own conversation (never hijacks visible chat screen)
@@ -450,7 +442,6 @@ object PetVoiceChat {
         activePlayer = null
         runCatching { tempAudioFile?.delete() }
         tempAudioFile = null
-        runCatching { tts?.stop() }
         abandonFocus()
     }
 
@@ -934,15 +925,10 @@ object PetVoiceChat {
             if (engine == VOICE_CUSTOM_OPENAI) {
                 val ok = speakCustomOpenAi(clean, settings.copy(voicePitch = effectivePitch))
                 if (ok) return
-                Log.w(TAG, "Custom OpenAI-compatible TTS failed; falling back to free natural TTS")
+                Log.w(TAG, "Custom OpenAI-compatible TTS failed; falling back to free natural voice")
             }
-            if (engine != VOICE_DEVICE) {
-                val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
-                val ok = speakOnlineNatural(clean, lang, effectivePitch, settings.voiceRate)
-                if (ok) return
-                Log.w(TAG, "Online TTS failed; falling back to device TTS")
-            }
-            speakDeviceFallback(clean, effectivePitch, settings.voiceRate)
+            val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
+            speakOnlineNatural(clean, lang, effectivePitch, settings.voiceRate)
         } finally {
             abandonFocus()
             if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
@@ -1054,70 +1040,7 @@ object PetVoiceChat {
         }
     }
 
-    // ------------------------------------------------------------------ fixed offline Android TTS fallback
-
-    private suspend fun ensureTts(): TextToSpeech? {
-        val ctx = app ?: return null
-        tts?.let { if (ttsReady?.isCompleted == true) return it }
-        val ready = ttsReady ?: CompletableDeferred<Boolean>().also { d ->
-            ttsReady = d
-            withContext(Dispatchers.Main) {
-                tts = TextToSpeech(ctx) { status -> d.complete(status == TextToSpeech.SUCCESS) }
-            }
-        }
-        val ok = withTimeoutOrNull(6_000L) { ready.await() } ?: false
-        val engine = tts
-        if (!ok || engine == null) {
-            ttsReady = null
-            tts = null
-            return null
-        }
-        withContext(Dispatchers.Main) {
-            runCatching {
-                engine.setAudioAttributes(
-                    AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_MEDIA)
-                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
-                        .build()
-                )
-            }
-            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
-                override fun onStart(utteranceId: String?) {}
-                override fun onDone(utteranceId: String?) { finishUtterance(utteranceId) }
-                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { finishUtterance(utteranceId) }
-                override fun onError(utteranceId: String?, errorCode: Int) { finishUtterance(utteranceId) }
-                override fun onStop(utteranceId: String?, interrupted: Boolean) { finishUtterance(utteranceId) }
-            })
-        }
-        return engine
-    }
-
-    private fun finishUtterance(id: String?) {
-        synchronized(ttsWaiters) { ttsWaiters.remove(id) }?.complete(Unit)
-    }
-
-    private suspend fun speakDeviceFallback(text: String, pitch: Float, rate: Float) {
-        val engine = ensureTts() ?: return
-        val id = "pet-" + System.nanoTime()
-        val done = CompletableDeferred<Unit>()
-        synchronized(ttsWaiters) { ttsWaiters[id] = done }
-        try {
-            val queued = withContext(Dispatchers.Main) {
-                engine.setPitch(pitch.coerceIn(0.8f, 1.8f))
-                engine.setSpeechRate(rate.coerceIn(0.7f, 1.6f))
-                engine.speak(text, TextToSpeech.QUEUE_FLUSH, null, id)
-            }
-            if (queued != TextToSpeech.SUCCESS) {
-                Log.w(TAG, "Device TTS speak failed: $queued")
-                withContext(Dispatchers.Main) { runCatching { engine.shutdown() } }
-                tts = null; ttsReady = null
-                return
-            }
-            withTimeoutOrNull(20_000L) { done.await() }
-        } finally {
-            synchronized(ttsWaiters) { ttsWaiters.remove(id) }
-        }
-    }
+    // Default Android TextToSpeech removed per user request (Live Voice / Natural Online Voice only).
 
     private fun requestFocus() {
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return

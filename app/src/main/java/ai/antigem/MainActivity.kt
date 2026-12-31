@@ -160,8 +160,8 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.remote.AndroidLocalBridgeServer.instance.start(this)
         ai.antigem.data.jarvis.JarvisController.attach(application, chatViewModel)
         ai.antigem.data.teams.TeamCore.attach(application, chatViewModel)
-        // Jarvis over other apps (Settings → Jarvis → Screen & look → Float over other apps)
-        ai.antigem.ui.jarvis.JarvisFloating.attach(this)
+        // Unified Pet replaces the separate Jarvis floating overlay (Jarvis engine still runs silently behind the Pet)
+        ai.antigem.data.jarvis.JarvisPreferences.floating.set(false)
         // the pet over other apps (Settings → Pets → Outside AntiGem)
         ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)
@@ -1190,8 +1190,7 @@ class MainActivity : ComponentActivity() {
                                     ai.antigem.ui.teams.TeamsNav.closeMainChat()
                                 }
 
-                                // Jarvis: voice orb (only when Jarvis is turned on in Settings)
-                                ai.antigem.ui.jarvis.JarvisOverlay()
+                                // Unified Pet replaces the separate in-app Jarvis orb (Jarvis brain stays active behind the Pet).
 
                                 // questions only the user may answer (Jarvis' looser approval modes, the AI reply language…)
                                 ai.antigem.ui.components.UserConfirmHost()

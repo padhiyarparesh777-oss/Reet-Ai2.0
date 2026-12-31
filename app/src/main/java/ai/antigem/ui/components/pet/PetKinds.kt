@@ -266,7 +266,7 @@ data class PetSettings(
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
                     voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),
                     voiceEngine = o.optString("voiceEngine", PetVoiceChat.VOICE_HINDI).takeIf {
-                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_CUSTOM_OPENAI, PetVoiceChat.VOICE_DEVICE)
+                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_CUSTOM_OPENAI)
                     } ?: PetVoiceChat.VOICE_HINDI,
                     customTtsUrl = o.optString("customTtsUrl", "").take(200),
                     customTtsModel = o.optString("customTtsModel", "tts-1").ifBlank { "tts-1" }.take(64),
