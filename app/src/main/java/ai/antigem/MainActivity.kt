@@ -162,6 +162,22 @@ class MainActivity : ComponentActivity() {
         ai.antigem.data.teams.TeamCore.attach(application, chatViewModel)
         // Unified Pet replaces the separate Jarvis floating overlay (Jarvis engine still runs silently behind the Pet)
         ai.antigem.data.jarvis.JarvisPreferences.floating.set(false)
+        // Ensure assistant identity & persona default to Reet (female) instead of legacy Jarvis / male
+        if (ai.antigem.data.jarvis.JarvisPreferences.persona.value.equals("male", ignoreCase = true) ||
+            ai.antigem.data.jarvis.JarvisPreferences.persona.value.isBlank()
+        ) {
+            ai.antigem.data.jarvis.JarvisPreferences.persona.set("female")
+        }
+        if (ai.antigem.data.jarvis.JarvisPreferences.aboutUser.value.contains("Named Jarvis", ignoreCase = true) ||
+            ai.antigem.data.jarvis.JarvisPreferences.aboutUser.value.isBlank()
+        ) {
+            ai.antigem.data.jarvis.JarvisPreferences.aboutUser.set(
+                "Your name is Reet. You are a warm, helpful female AI assistant for Tittu. Never call yourself Jarvis. Always speak as a female in Hinglish/Hindi (e.g. 'kar rahi hoon', 'bhej rahi hoon', 'sun rahi hoon')."
+            )
+        }
+        if (ai.antigem.data.jarvis.JarvisPreferences.wakePhrase.value.contains("jarvis", ignoreCase = true)) {
+            ai.antigem.data.jarvis.JarvisPreferences.wakePhrase.set("hey reet")
+        }
         // the pet over other apps (Settings → Pets → Outside AntiGem)
         ai.antigem.ui.components.pet.PetFloating.attach(this, chatViewModel)
         ai.antigem.data.agent.ChatCompletionMonitor.start(application, chatViewModel)

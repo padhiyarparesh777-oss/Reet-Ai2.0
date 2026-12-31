@@ -1429,10 +1429,10 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsSwitch(
-            "Dual Wake Words (Hey Reet / Hey Jarvis)",
+            "Wake Word (Hey Reet — Female)",
             wakeOn == "phrase",
             { on -> ai.antigem.ui.components.pet.PetVoiceChat.setDualWakeWords(context, on) },
-            hint = "\"Hey Reet\" → Female voice (Cleo) • \"Hey Jarvis\" → Male voice (Arlo) | Active: $wakePhrase"
+            hint = "\"Hey Reet\" → Female voice & persona (Reet) | Active: $wakePhrase"
         )
         SettingsRule()
         SettingsSwitch(
@@ -1443,10 +1443,10 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsSwitch(
-            "Show Bubble When Task Finishes",
+            "Announce Task Done (Text + S3 Pro TTS)",
             s.autoAnnounceDone,
             { v -> update { it.copy(autoAnnounceDone = v) } },
-            hint = "Shows a quiet text bubble when a task completes (never auto-calls or speaks)"
+            hint = "Shows the reply text bubble and speaks it using your Pet TTS engine (Fish Audio S3 Pro / Read Aloud)"
         )
         SettingsRule()
         Text(
@@ -1793,6 +1793,7 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
             "Voice / TTS Engine",
             s.voiceEngine,
             listOf(
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_READ_ALOUD to "Read Aloud TTS (Fish Audio S3 Pro / Active)",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_HINDI to "Hindi / Hinglish (Free Natural + Offline Fallback)",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_EN_IN to "English India (Free Natural + Offline Fallback)",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_JARVIS to "Jarvis TTS Engine (Shared Profile + Fallback)",
@@ -1800,6 +1801,23 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_DEVICE to "Offline Android Device TTS"
             )
         ) { v -> update { it.copy(voiceEngine = v) } }
+        if (s.voiceEngine == ai.antigem.ui.components.pet.PetVoiceChat.VOICE_READ_ALOUD) {
+            val activeProfile by remember(context) { ai.antigem.data.audio.speech.VoiceProfiles.chat(context) }.current.collectAsState()
+            val detail = buildString {
+                append("Active: ")
+                append(activeProfile.provider.id.uppercase())
+                if (activeProfile.modelId.isNotBlank()) append(" · ${activeProfile.modelId}")
+                val vName = activeProfile.voiceLabel.ifBlank { activeProfile.voice.take(10) }
+                if (vName.isNotBlank()) append(" · $vName")
+                if (activeProfile.language.isNotBlank()) append(" (${activeProfile.language})")
+            }
+            Text(
+                "$detail — uses the API key saved in Settings → Read Aloud with auto fallback.",
+                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (s.voiceEngine == ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI) {
             Column(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),

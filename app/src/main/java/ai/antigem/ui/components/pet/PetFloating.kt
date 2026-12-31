@@ -825,56 +825,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
 
     @Composable
     private fun FloatingPetInput(settings: PetSettings) {
-        val textState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
-        androidx.compose.material3.Surface(
-            shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
-            color = androidx.compose.ui.graphics.Color(0xF0121218),
-            shadowElevation = 10.dp,
-            border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x44FFFFFF))
-        ) {
-            androidx.compose.foundation.layout.Row(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
-            ) {
-                androidx.compose.foundation.text.BasicTextField(
-                    value = textState.value,
-                    onValueChange = { textState.value = it },
-                    singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(
-                        color = androidx.compose.ui.graphics.Color.White,
-                        fontSize = 14.sp
-                    ),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White),
-                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
-                    decorationBox = { inner ->
-                        if (textState.value.isEmpty()) {
-                            androidx.compose.material3.Text(
-                                "${settings.displayName()} se kuch pucho...",
-                                color = androidx.compose.ui.graphics.Color(0x99FFFFFF),
-                                fontSize = 14.sp
-                            )
-                        }
-                        inner()
-                    }
-                )
-                androidx.compose.material3.TextButton(
-                    onClick = {
-                        val msg = textState.value.trim()
-                        if (msg.isNotEmpty()) {
-                            textState.value = ""
-                            PetVoiceChat.askText(msg, settings)
-                        } else {
-                            PetVoiceChat.closeTextInput()
-                        }
-                    }
-                ) {
-                    androidx.compose.material3.Text(
-                        if (textState.value.isBlank()) "Close" else "Send",
-                        color = androidx.compose.ui.graphics.Color(0xFF67E8F9)
-                    )
-                }
-            }
-        }
+        PetQuickReplyBar(settings = settings)
     }
 
     // ---- the long-press menu
@@ -1258,5 +1209,106 @@ internal object PetHandover {
         s.vy = 0f
         s.sleeping = asleep
         s.poke()
+    }
+}
+
+/**
+ * Compact floating text reply bar shared by both the outside pet ([PetFloating]) and the in-app pet ([FloatingMascot]).
+ * When a main chat recently finished a task, offers a 1-tap toggle to reply directly to that main chat or to the Pet.
+ */
+@Composable
+internal fun PetQuickReplyBar(settings: PetSettings) {
+    val textState = androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
+    val doneChat by PetVoiceChat.lastDoneChat.collectAsState()
+    val replyToMainState = androidx.compose.runtime.remember(doneChat?.first) {
+        androidx.compose.runtime.mutableStateOf(doneChat != null)
+    }
+    val replyToMain = replyToMainState.value && doneChat != null
+    androidx.compose.material3.Surface(
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(22.dp),
+        color = androidx.compose.ui.graphics.Color(0xF0121218),
+        shadowElevation = 10.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, androidx.compose.ui.graphics.Color(0x44FFFFFF))
+    ) {
+        androidx.compose.foundation.layout.Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+        ) {
+            doneChat?.let { (_, title) ->
+                androidx.compose.foundation.layout.Row(
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
+                ) {
+                    val chipColors = listOf(
+                        true to "Main: ${title.take(18)}",
+                        false to settings.displayName()
+                    )
+                    chipColors.forEach { (isMain, label) ->
+                        val active = replyToMain == isMain
+                        androidx.compose.material3.Surface(
+                            onClick = { replyToMainState.value = isMain },
+                            shape = androidx.compose.foundation.shape.RoundedCornerShape(12.dp),
+                            color = if (active) androidx.compose.ui.graphics.Color(0xFF0E7490)
+                            else androidx.compose.ui.graphics.Color(0x22FFFFFF)
+                        ) {
+                            androidx.compose.material3.Text(
+                                label,
+                                color = androidx.compose.ui.graphics.Color.White,
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            androidx.compose.foundation.layout.Row(
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                androidx.compose.foundation.text.BasicTextField(
+                    value = textState.value,
+                    onValueChange = { textState.value = it },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = androidx.compose.ui.graphics.Color.White,
+                        fontSize = 14.sp
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(androidx.compose.ui.graphics.Color.White),
+                    modifier = Modifier.weight(1f).padding(horizontal = 6.dp, vertical = 8.dp),
+                    decorationBox = { inner ->
+                        if (textState.value.isEmpty()) {
+                            val target = if (replyToMain) doneChat?.second?.take(18) ?: "Main chat" else settings.displayName()
+                            androidx.compose.material3.Text(
+                                "$target ko text reply likho...",
+                                color = androidx.compose.ui.graphics.Color(0x99FFFFFF),
+                                fontSize = 14.sp
+                            )
+                        }
+                        inner()
+                    }
+                )
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        val msg = textState.value.trim()
+                        if (msg.isNotEmpty()) {
+                            textState.value = ""
+                            val mainId = doneChat?.first
+                            if (replyToMain && !mainId.isNullOrBlank()) {
+                                PetVoiceChat.replyToChat(mainId, msg, settings)
+                            } else {
+                                PetVoiceChat.askText(msg, settings)
+                            }
+                        } else {
+                            PetVoiceChat.closeTextInput()
+                        }
+                    }
+                ) {
+                    androidx.compose.material3.Text(
+                        if (textState.value.isBlank()) "Close" else "Send",
+                        color = androidx.compose.ui.graphics.Color(0xFF67E8F9)
+                    )
+                }
+            }
+        }
     }
 }

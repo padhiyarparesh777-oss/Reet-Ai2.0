@@ -41,8 +41,8 @@ data class PetSettings(
     val tapAction: Int = TAP_ACTION_LIVE_CALL,
     /** Merge Live Call into the Pet: 1 tap = Call ON (or Mute in call), 2 taps = Drop call, 3 taps = Open app. */
     val liveCallPetControls: Boolean = true,
-    /** Secondary TTS engine: "hi", "en-IN", "openai_custom", or "device". */
-    val voiceEngine: String = PetVoiceChat.VOICE_HINDI,
+    /** TTS engine: "read_aloud" (Fish Audio S3 Pro / active Read Aloud profile), "hi", "en-IN", "jarvis", "openai_custom", or "device". */
+    val voiceEngine: String = PetVoiceChat.VOICE_READ_ALOUD,
     /** Custom OpenAI-compatible TTS base URL (e.g. https://api.openai.com/v1). */
     val customTtsUrl: String = "",
     /** Custom OpenAI-compatible TTS model (e.g. tts-1 or gpt-4o-mini-tts). */
@@ -55,8 +55,8 @@ data class PetSettings(
     val voiceTapTalk: Boolean = true,
     /** Connect all Jarvis tools/brain directly to the pet when Jarvis is enabled. */
     val useJarvisBrain: Boolean = true,
-    /** Show a quiet bubble when any Antigravity/agent task finishes (never auto-calls). */
-    val autoAnnounceDone: Boolean = false,
+    /** Show a text bubble + speak with Pet TTS (Fish Audio S3 Pro / Read Aloud) when a main chat task finishes. */
+    val autoAnnounceDone: Boolean = true,
     /** Disabled: Live Voice Calls only start when the user explicitly taps or invokes voice. */
     val autoCallOnDone: Boolean = false,
     /** Saved Antigravity account email assigned to the Floating Pet (blank = keep active). */
@@ -304,9 +304,16 @@ data class PetSettings(
                     voiceEnabled = o.optBoolean("voiceOn", true),
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
                     voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),
-                    voiceEngine = o.optString("voiceEngine", PetVoiceChat.VOICE_HINDI).takeIf {
-                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_CUSTOM_OPENAI)
-                    } ?: PetVoiceChat.VOICE_HINDI,
+                    voiceEngine = o.optString("voiceEngine", PetVoiceChat.VOICE_READ_ALOUD).takeIf {
+                        it in setOf(
+                            PetVoiceChat.VOICE_READ_ALOUD,
+                            PetVoiceChat.VOICE_HINDI,
+                            PetVoiceChat.VOICE_EN_IN,
+                            PetVoiceChat.VOICE_JARVIS,
+                            PetVoiceChat.VOICE_CUSTOM_OPENAI,
+                            PetVoiceChat.VOICE_DEVICE
+                        )
+                    } ?: PetVoiceChat.VOICE_READ_ALOUD,
                     customTtsUrl = o.optString("customTtsUrl", "").take(200),
                     customTtsModel = o.optString("customTtsModel", "tts-1").ifBlank { "tts-1" }.take(64),
                     customTtsVoice = o.optString("customTtsVoice", "nova").ifBlank { "nova" }.take(64),
@@ -315,7 +322,7 @@ data class PetSettings(
                     tapAction = o.optInt("tapAction", TAP_ACTION_LIVE_CALL).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
                     liveCallPetControls = o.optBoolean("liveCallPetCtrl", true),
                     useJarvisBrain = o.optBoolean("useJarvis", true),
-                    autoAnnounceDone = o.optBoolean("autoAnnounce", false),
+                    autoAnnounceDone = o.optBoolean("autoAnnounce", true),
                     autoCallOnDone = false,
                     petAgyAccount = o.optString("petAcc", "").take(120),
                     defaultAgyAccount = o.optString("defAcc", "").take(120),

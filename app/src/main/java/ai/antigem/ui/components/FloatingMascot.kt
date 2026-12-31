@@ -433,6 +433,18 @@ private fun FloatingPet(
             if (menu != null) menu.place(anchorAboveHead(sim, menu.width, menu.height, constraints.maxWidth, pad))
         }
     }
+    val inputOpen by ai.antigem.ui.components.pet.PetVoiceChat.inputOpen.collectAsState()
+    if (inputOpen) {
+        Box(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 20.dp),
+            contentAlignment = Alignment.BottomCenter
+        ) {
+            ai.antigem.ui.components.pet.PetQuickReplyBar(settings = settings)
+        }
+    }
 }
 
 /** Centers a popup above the pet's head, kept on screen; drops below it when there is no room above. */

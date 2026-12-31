@@ -90,9 +90,12 @@ object JarvisPreferences {
      * Whom Jarvis speaks as: "female", "male", "neutral" or "" (not set). It decides the grammatical gender Jarvis uses
      * for itself, which matters in languages like Hindi ("kar rahi hoon" / "kar raha hoon").
      */
-    val persona = pref("persona", "")
-    /** What the user wants Jarvis to know: what to call them, language, context, standing instructions. */
-    val aboutUser = pref("about_user", "")
+    val persona = pref("persona", "female")
+    /** What the user wants Reet to know: what to call them, language, context, standing instructions. */
+    val aboutUser = pref(
+        "about_user",
+        "Your name is Reet. You are a warm, helpful female AI assistant for Tittu. Never call yourself Jarvis. Always speak as a female in Hinglish/Hindi (e.g. 'kar rahi hoon', 'bhej rahi hoon', 'sun rahi hoon')."
+    )
     /** "<chat id>|<hash>": the chat that already knows the current persona and notes. */
     val profileSentFor = pref("profile_sent_for", "")
 
@@ -104,8 +107,8 @@ object JarvisPreferences {
     val silenceMs = pref("silence_ms", 1500)
     /** "push" (button only) or "phrase" (say the wake phrase while hands-free is on). */
     val hotword = pref("hotword", "push")
-    /** One or more wake phrases, separated by commas ("hey reet, hey jarvis"). */
-    val wakePhrase = pref("wake_phrase", "hey reet, hey jarvis")
+    /** One or more wake phrases, separated by commas ("hey reet"). */
+    val wakePhrase = pref("wake_phrase", "hey reet")
     /** "phrase" (the whole phrase must be heard) or "name" (the name alone, e.g. "Jarvis, …", wakes it). */
     val wakeMatch = pref("wake_match", "phrase")
     /** Old on/off switch of follow-up listening; replaced by [listenAfter], kept so old settings still load. */

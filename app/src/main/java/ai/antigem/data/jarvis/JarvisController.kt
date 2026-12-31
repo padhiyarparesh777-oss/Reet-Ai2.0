@@ -2207,21 +2207,14 @@ object JarvisController {
         val rest = capture.settled(SystemClock.elapsedRealtime(), limit) ?: return
         val woke = capture.matchedWord.lowercase()
         stopWake()
-        // Dual wake word persona: "Hey Reet" -> female voice (Cleo), "Hey Jarvis" -> male voice (Arlo)
+        // Always keep Reet's female persona and voice.
         val isReet = woke.contains("reet") || woke.contains("rit") || woke.contains("read")
-        val isJarvis = woke.contains("jarv") || woke.contains("jerv") || woke.contains("javis")
         if (isReet) {
             ai.antigem.data.voice.AgyVoicePreferences.init(app)
             ai.antigem.data.voice.AgyVoicePreferences.setVoice("Cleo")
             ai.antigem.data.voice.AgyVoicePreferences.setPicked()
             JarvisPreferences.persona.set("female")
             ai.antigem.ui.components.pet.PetVoiceChat.setWakePersona(isMale = false)
-        } else if (isJarvis) {
-            ai.antigem.data.voice.AgyVoicePreferences.init(app)
-            ai.antigem.data.voice.AgyVoicePreferences.setVoice("Arlo")
-            ai.antigem.data.voice.AgyVoicePreferences.setPicked()
-            JarvisPreferences.persona.set("male")
-            ai.antigem.ui.components.pet.PetVoiceChat.setWakePersona(isMale = true)
         }
         scope.launch {
             when {

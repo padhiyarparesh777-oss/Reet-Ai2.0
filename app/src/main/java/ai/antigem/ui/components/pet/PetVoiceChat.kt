@@ -26,6 +26,9 @@ import ai.antigem.data.agent.dsh.DshBridgeClient
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.audio.speech.SpeechApi
+import ai.antigem.data.audio.speech.VoiceProfiles
+import ai.antigem.data.audio.speech.VoiceProvider
 import ai.antigem.data.automation.AndroidAutomation
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.AndroidSpeechTranscriber
@@ -94,6 +97,7 @@ object PetVoiceChat {
     private const val MAX_CUSTOM_HISTORY = 16
     private const val AUTO_SWITCH_COOLDOWN_MS = 90_000L
 
+    const val VOICE_READ_ALOUD = "read_aloud"
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
     const val VOICE_CUSTOM_OPENAI = "openai_custom"
@@ -126,6 +130,10 @@ object PetVoiceChat {
 
     private val _needsMic = MutableStateFlow(false)
     val needsMic: StateFlow<Boolean> = _needsMic.asStateFlow()
+
+    /** Latest main chat that finished a task (chatId to display title), so typed replies can go straight back to it. */
+    private val _lastDoneChat = MutableStateFlow<Pair<String, String>?>(null)
+    val lastDoneChat: StateFlow<Pair<String, String>?> = _lastDoneChat.asStateFlow()
 
     /** Live captions visibility on the pet during an active Antigravity Voice Call (double-tap toggles). */
     private val _callCaptionsVisible = MutableStateFlow(true)
@@ -241,13 +249,13 @@ object PetVoiceChat {
         if (!JarvisPreferences.enabled.value) JarvisController.setEnabled(true)
         if (!JarvisPreferences.voiceAssistant.value) JarvisController.setVoiceAssistant(true)
         JarvisVoice.init(ctx)
-        showBubble("Jarvis test kar raha hoon (${agent.name})... ✨", 4500L)
+        showBubble("Reet test kar rahi hoon (${agent.name})... ✨", 4500L)
         runCatching {
-            JarvisController.submitText("Say hi to Tittu in one short Hinglish sentence confirming Jarvis is working inside the Pet.")
+            JarvisController.submitText("Say hi to Tittu in one short sweet Hinglish sentence as Reet (a female AI assistant) confirming you are working inside the Pet.")
         }.onSuccess {
             onResult("Ping bhej diya ($agent) — bubble aur voice dekho!")
         }.onFailure { err ->
-            onResult("Jarvis test fail: ${err.message ?: "unknown"}")
+            onResult("Reet test fail: ${err.message ?: "unknown"}")
         }
     }
 
@@ -268,7 +276,7 @@ object PetVoiceChat {
                 }
                 if (_phase.value != mapped) _phase.value = mapped
                 if (jp == JarvisController.Phase.LISTENING && _bubbleText.value.isBlank()) {
-                    showBubble("Jarvis sun raha hoon... 🎧")
+                    showBubble("Reet sun rahi hoon... 🎧")
                 }
             }
         }
@@ -395,16 +403,16 @@ object PetVoiceChat {
     }
 
     /** Shows a proactive greeting/message on the pet bubble and optionally speaks it aloud. */
-    fun showExternalMessage(msg: String, speakIt: Boolean, settings: PetSettings) {
+    fun showExternalMessage(msg: String, speakIt: Boolean, settings: PetSettings, bubbleMs: Long = 6000L) {
         scope.launch {
             if (speakIt) {
                 _phase.value = Phase.SPEAKING
                 showBubble(msg)
                 speak(msg, settings.copy(voiceEnabled = true), setPhase = false)
                 _phase.value = Phase.IDLE
-                showBubble(msg, 5500L)
+                showBubble(msg, bubbleMs)
             } else {
-                showBubble(msg, 6000L)
+                showBubble(msg, bubbleMs)
             }
         }
     }
@@ -437,8 +445,8 @@ object PetVoiceChat {
 
     /** Called by dual wake words ("Hey Reet" female / "Hey Jarvis" male). */
     fun setWakePersona(isMale: Boolean) {
-        wakeMaleMode = isMale
-        showBubble(if (isMale) "Jarvis ready! Bolo sir." else "Haan Tittu! Reet sun rahi hai.", 2800L)
+        wakeMaleMode = false
+        showBubble("Haan Tittu! Reet sun rahi hai.", 2800L)
     }
 
     /** Toggles live captions ON/OFF inside the Pet and keeps AgyVoicePreferences in sync. */
@@ -507,7 +515,7 @@ object PetVoiceChat {
         onFallback()
     }
 
-    /** Turns on/off dual wake words ("Hey Reet" female + "Hey Jarvis" male) using Jarvis's listener. */
+    /** Turns on/off Reet's wake word ("Hey Reet") using the voice listener. */
     fun setDualWakeWords(context: Context, enabled: Boolean) {
         JarvisPreferences.init(context.applicationContext)
         if (enabled) {
@@ -516,8 +524,11 @@ object PetVoiceChat {
             JarvisPreferences.handsFree.set(true)
             JarvisPreferences.hotword.set("phrase")
             JarvisPreferences.wakeMatch.set("name")
-            if (!JarvisPreferences.wakePhrase.value.contains("reet", ignoreCase = true)) {
-                JarvisPreferences.wakePhrase.set("hey reet, hey jarvis")
+            JarvisPreferences.persona.set("female")
+            if (!JarvisPreferences.wakePhrase.value.contains("reet", ignoreCase = true) ||
+                JarvisPreferences.wakePhrase.value.contains("jarvis", ignoreCase = true)
+            ) {
+                JarvisPreferences.wakePhrase.set("hey reet")
             }
         } else {
             JarvisPreferences.hotword.set("push")
@@ -544,13 +555,14 @@ object PetVoiceChat {
         cur.contains(context.packageName, ignoreCase = true)
     }.getOrDefault(false)
 
-    /** Listens for completed Antigravity / agent tasks: shows safe audit/status bubbles WITHOUT ever auto-starting a Live Call or speaking unexpectedly. */
+    /** Listens for completed Antigravity / agent tasks: shows reply text + speaks using Pet TTS (Fish Audio S3 Pro / Read Aloud when selected). */
     private fun startCompletionWatcher(ctx: Context) {
         scope.launch {
             ChatCompletionMonitor.events.collect { conv ->
                 val rawJson = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
                 val settings = PetSettings.fromJson(rawJson)
                 val label = conv.title.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Task"
+                _lastDoneChat.value = conv.id to label
                 if (settings.autoAuditOnFinish) {
                     PetChatAuditor.auditSingle(ctx, vmRef, conv, settings) { finding ->
                         val alert = "Tittu! $label mein issue mila (${finding.severity.name}). Approve karke fix bhej do!"
@@ -558,8 +570,44 @@ object PetVoiceChat {
                     }
                 }
                 if (settings.autoAnnounceDone) {
-                    showBubble("Tittu! $label wala kaam pura ho gaya!", 4500L)
+                    val snippet = runCatching {
+                        val vm = vmRef
+                        val msgs = if (vm?.currentConversation?.value?.id == conv.id) {
+                            vm.messages.value
+                        } else {
+                            JarvisController.readChat(conv.id)
+                        }
+                        msgs.asReversed().firstNotNullOfOrNull { m ->
+                            if (m.role == MessageRole.ASSISTANT) JarvisText.readable(m)?.trim()?.takeIf { it.isNotBlank() } else null
+                        }.orEmpty()
+                    }.getOrDefault("")
+                    val cleanSnippet = cleanForSpeech(snippet).take(160)
+                    val msg = if (cleanSnippet.isNotBlank()) "$label: $cleanSnippet" else "Tittu! $label wala kaam pura ho gaya!"
+                    showExternalMessage(
+                        msg = msg,
+                        speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall,
+                        settings = settings,
+                        bubbleMs = 10_000L
+                    )
                 }
+            }
+        }
+    }
+
+    /** Sends a typed reply directly into the specified main chat. */
+    fun replyToChat(chatId: String, text: String, settings: PetSettings) {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        _inputOpen.value = false
+        showBubble("Main chat me bhej rahi hoon…", 2500L)
+        scope.launch {
+            runCatching {
+                withContext(Dispatchers.IO) { JarvisController.sendToChat(chatId, clean) }
+            }.onSuccess {
+                showBubble("Bhej diya ✓", 3000L)
+            }.onFailure { err ->
+                Log.w(TAG, "replyToChat failed: ${err.message}")
+                showBubble("Send fail: ${err.message?.take(80) ?: "error"}", 4500L)
             }
         }
     }
@@ -788,7 +836,7 @@ object PetVoiceChat {
     private fun startListening(settings: PetSettings) {
         val ctx = app ?: return
         _phase.value = Phase.LISTENING
-        showBubble("Sun raha hoon... 🎧")
+        showBubble("Sun rahi hoon... 🎧")
         val stt = AndroidSpeechTranscriber(ctx, AndroidSpeechTranscriber.Mode.DICTATION) { "hi-IN" }
         transcriber = stt
         stt.startTranscriptionSession(
@@ -1405,7 +1453,11 @@ object PetVoiceChat {
             val effectivePitch = if (wakeMaleMode) 0.88f else settings.voicePitch
             val engine = settings.voiceEngine
             val preferHindi = engine != VOICE_EN_IN
-            if (engine == VOICE_JARVIS) {
+            if (engine == VOICE_READ_ALOUD) {
+                val ok = speakReadAloud(clean, settings.copy(voicePitch = effectivePitch))
+                if (ok) return
+                Log.w(TAG, "Read Aloud TTS (S3 Pro / active) failed; falling back to free natural voice")
+            } else if (engine == VOICE_JARVIS) {
                 val ctx = app
                 if (ctx != null) {
                     JarvisPreferences.init(ctx)
@@ -1430,6 +1482,30 @@ object PetVoiceChat {
             abandonFocus()
             if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
         }
+    }
+
+    private suspend fun speakReadAloud(text: String, settings: PetSettings): Boolean {
+        val ctx = app ?: return false
+        val profiles = VoiceProfiles.chat(ctx)
+        val profile = profiles.current.value
+        if (profile.provider == VoiceProvider.DEVICE) return false
+        for (chunk in splitChunks(text)) {
+            val mp3 = runCatching {
+                SpeechApi.synthesize(
+                    profiles = profiles,
+                    p = profile,
+                    text = chunk,
+                    rate = settings.voiceRate.coerceIn(0.5f, 2.0f),
+                    pitch = settings.voicePitch
+                )
+            }.onFailure {
+                Log.w(TAG, "Read Aloud TTS (${profile.provider.id}/${profile.modelId}) failed: ${it.message}")
+            }.getOrNull() ?: return false
+            if (mp3.size < 256) return false
+            val played = playMp3Bytes(ctx, mp3, 1.0f, 1.0f)
+            if (!played) return false
+        }
+        return true
     }
 
     private suspend fun speakCustomOpenAi(text: String, settings: PetSettings): Boolean {
