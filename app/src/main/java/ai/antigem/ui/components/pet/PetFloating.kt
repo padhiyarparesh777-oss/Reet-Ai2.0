@@ -964,12 +964,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         }
         private val singleTap = Runnable {
             tapPending = false
-            if (ses.settings.voiceTapTalk) {
-                sim.poke()
-                PetVoiceChat.toggleListen(ses.settings) { openSettings() }
-            } else {
-                sim.onTap()
-            }
+            sim.poke()
+            PetVoiceChat.performTapAction(
+                context = context,
+                settings = ses.settings,
+                onNormalReact = { sim.onTap() },
+                onOpenChat = { hopThenOpen(sim, float = false) },
+                onOpenSettings = { openSettings() }
+            )
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true

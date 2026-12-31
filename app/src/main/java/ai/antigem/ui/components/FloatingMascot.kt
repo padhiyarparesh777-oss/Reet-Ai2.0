@@ -155,9 +155,11 @@ private fun FloatingPet(
     val menuLabels = remember(kind, look, settings.packId, packsVersion) { menuLabelsFor(settings) }
 
     val haptic = LocalHapticFeedback.current
+    val context = androidx.compose.ui.platform.LocalContext.current
     SideEffect {
         sim.d = d
         sim.art = art
+        ai.antigem.ui.components.pet.PetVoiceChat.init(context)
         sim.tuning = tuning
         sim.lines = lines
         sim.hapticLight = { haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
@@ -225,7 +227,14 @@ private fun FloatingPet(
                                     sim.onPress(if (at.x < size.width / 2f) -1 else 1)
                                     tryAwaitRelease()
                                 },
-                                onTap = { sim.onTap() },
+                                onTap = {
+                                    ai.antigem.ui.components.pet.PetVoiceChat.performTapAction(
+                                        context = context,
+                                        settings = settings,
+                                        onNormalReact = { sim.onTap() },
+                                        onOpenSettings = onOpenSettings
+                                    )
+                                },
                                 onDoubleTap = { sim.onDoubleTap() },
                                 onLongPress = { sim.onLongPress() }
                             )
@@ -251,13 +260,16 @@ private fun FloatingPet(
                         }
                 )
             }
+            val voiceBubble by ai.antigem.ui.components.pet.PetVoiceChat.bubbleText.collectAsState()
+            val showBubble = voiceBubble.isNotEmpty() || sim.speechVisible
+            val bubbleText = if (voiceBubble.isNotEmpty()) voiceBubble else sim.speechText
             AnimatedVisibility(
-                visible = sim.speechVisible,
+                visible = showBubble,
                 modifier = Modifier.layoutId(ID_BUBBLE),
                 enter = fadeIn() + scaleIn(initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)),
                 exit = fadeOut() + scaleOut(targetScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 1f))
             ) {
-                MascotSpeechBubble(sim.speechText)
+                MascotSpeechBubble(bubbleText)
             }
             AnimatedVisibility(
                 visible = sim.menuOpen,
@@ -275,7 +287,15 @@ private fun FloatingPet(
                         sim.menuOpen = false
                         onOpenSettings()
                     },
-                    onHide = sim::hide
+                    onHide = sim::hide,
+                    onTypeChat = {
+                        sim.menuOpen = false
+                        ai.antigem.ui.components.pet.PetVoiceChat.openTextInput()
+                    },
+                    onLiveCall = {
+                        sim.menuOpen = false
+                        ai.antigem.ui.components.pet.PetVoiceChat.startLiveCall(context, onOpenSettings)
+                    }
                 )
             }
         }

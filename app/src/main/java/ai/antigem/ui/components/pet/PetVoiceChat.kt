@@ -33,8 +33,11 @@ import ai.antigem.data.jarvis.JarvisText
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.data.voice.AgyVoiceCall
+import ai.antigem.data.voice.AgyVoicePreferences
 import ai.antigem.data.voice.VoiceCallLaunchActivity
 import ai.antigem.data.voice.VoiceCallLauncher
+import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
@@ -149,16 +152,61 @@ object PetVoiceChat {
         AndroidAutomation.openAccessibilitySettings(context)
     }
 
-    /** Launches the app's built-in Live two-way Voice Call right over any app. */
-    fun startLiveCall(context: Context) {
+    /** Launches the app's built-in Antigravity Live two-way Voice Call right away (in-app or over other apps). */
+    fun startLiveCall(context: Context, onNeedSetup: (() -> Unit)? = null) {
         stopAll(clearBubble = true)
+        AgyVoicePreferences.init(context.applicationContext)
+        // Make sure voice is marked picked if user already chose one (default Fola works immediately).
+        if (!AgyVoicePreferences.picked.value) {
+            AgyVoicePreferences.setVoice(AgyVoicePreferences.voice.value)
+            AgyVoicePreferences.setPicked()
+        }
+        val vm = vmRef
+        if (VoiceCallLauncher.appVisible.value && vm != null && hasMicPermission(context)) {
+            val activeTitle = vm.currentConversation.value?.title
+                ?.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Live Call"
+            runCatching {
+                AgyVoiceCall.start(context, activeTitle) {
+                    if (vm.currentConversation.value?.agent == AgentKind.AGY) {
+                        vm.agyBackend.prepareVoiceCall()
+                    } else {
+                        vm.prepareVoiceCallInLastCallChat()
+                    }
+                }
+                return
+            }.onFailure { Log.w(TAG, "In-app live call failed, falling back to launcher: ${it.message}") }
+        }
         runCatching {
             val intent = Intent(context, VoiceCallLaunchActivity::class.java).apply {
                 action = VoiceCallLauncher.ACTION_CALL
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             }
             context.startActivity(intent)
-        }.onFailure { Log.w(TAG, "Failed to start live call: ${it.message}") }
+        }.onFailure {
+            Log.w(TAG, "Failed to start live call: ${it.message}")
+            onNeedSetup?.invoke()
+        }
+    }
+
+    /** Shared single-tap router for both the in-app pet and the floating outside pet. */
+    fun performTapAction(
+        context: Context,
+        settings: PetSettings,
+        onNormalReact: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
+    ) {
+        // Legacy compatibility: if voiceTapTalk is off and user chose VOICE_CHAT, just do normal reaction.
+        when (settings.tapAction) {
+            PetSettings.TAP_ACTION_LIVE_CALL -> startLiveCall(context, onOpenSettings)
+            PetSettings.TAP_ACTION_VOICE_CHAT -> {
+                if (settings.voiceTapTalk) toggleListen(settings, onOpenSettings) else onNormalReact()
+            }
+            PetSettings.TAP_ACTION_TYPE_CHAT -> openTextInput()
+            PetSettings.TAP_ACTION_OPEN_CHAT -> onOpenChat?.invoke() ?: onNormalReact()
+            PetSettings.TAP_ACTION_JARVIS -> runCatching { JarvisLauncher.launch(context) }.onFailure { onNormalReact() }
+            else -> onNormalReact()
+        }
     }
 
     fun openTextInput() {

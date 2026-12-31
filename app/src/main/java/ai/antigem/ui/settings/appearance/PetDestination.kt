@@ -150,6 +150,9 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                     PET_POWER to Power, open = open)
             }
         }
+        part("live_call", "card") {
+            PetLiveCallCard(s, prefs::update)
+        }
     }
 }
 

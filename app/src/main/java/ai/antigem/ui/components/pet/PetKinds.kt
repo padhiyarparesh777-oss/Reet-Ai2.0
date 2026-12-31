@@ -35,6 +35,8 @@ data class PetSettings(
     val voicePitch: Float = 1.32f,
     /** Voice speed (0.7..1.6). */
     val voiceRate: Float = 1.08f,
+    /** Single-tap action on the pet (both inside the app and floating outside). */
+    val tapAction: Int = TAP_ACTION_LIVE_CALL,
     /** Voice engine: "hi" (Free Natural Hindi/Hinglish), "en-IN" (Indian English), or "device" (Offline TTS). */
     val voiceEngine: String = PetVoiceChat.VOICE_HINDI,
     /** Allow pet to see, tap, scroll & open apps using Android Accessibility Service. */
@@ -110,6 +112,7 @@ data class PetSettings(
         put("voiceEngine", voiceEngine)
         put("voiceControl", voiceControl)
         put("voiceTap", voiceTapTalk)
+        put("tapAction", tapAction)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
         })
@@ -138,6 +141,14 @@ data class PetSettings(
         const val TAP_FLOAT = 1
         const val TAP_APP = 2
         const val TAP_JARVIS = 3
+
+        /** Single-tap actions (inside app & floating outside). */
+        const val TAP_ACTION_REACT = 0
+        const val TAP_ACTION_LIVE_CALL = 1
+        const val TAP_ACTION_VOICE_CHAT = 2
+        const val TAP_ACTION_TYPE_CHAT = 3
+        const val TAP_ACTION_OPEN_CHAT = 4
+        const val TAP_ACTION_JARVIS = 5
 
         fun fromJson(json: String?): PetSettings {
             if (json.isNullOrBlank()) return PetSettings()
@@ -210,6 +221,7 @@ data class PetSettings(
                     } ?: PetVoiceChat.VOICE_HINDI,
                     voiceControl = o.optBoolean("voiceControl", true),
                     voiceTapTalk = o.optBoolean("voiceTap", true),
+                    tapAction = o.optInt("tapAction", TAP_ACTION_LIVE_CALL).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

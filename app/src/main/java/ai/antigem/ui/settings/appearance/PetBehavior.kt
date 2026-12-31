@@ -8,6 +8,16 @@ import ai.antigem.ui.settings.*
 import ai.antigem.ui.settings.components.*
 import ai.antigem.ui.settings.search.SearchableSetting
 import ai.antigem.ui.settings.search.searchDependency
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -252,7 +262,201 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
             }
         }
         Spacer(Modifier.height(SettingsGap))
+        PetLiveCallCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
         PetVoiceCard(s, update)
+    }
+}
+
+/**
+ * Antigravity Live Call Voice Picker + Pet Single-Tap Live Chat Mode Selector
+ * (matches the native Voice sheet: 9 orb voice cards, Language chips, Speed chips, and 1-tap call).
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { ai.antigem.data.voice.AgyVoicePreferences.init(context.applicationContext) }
+    val selectedVoice by ai.antigem.data.voice.AgyVoicePreferences.voice.collectAsState()
+    val selectedLang by ai.antigem.data.voice.AgyVoicePreferences.language.collectAsState()
+    val selectedSpeed by ai.antigem.data.voice.AgyVoicePreferences.speed.collectAsState()
+    val previewPlaying by ai.antigem.data.voice.AgyVoicePreview.playing.collectAsState()
+    val voices = ai.antigem.data.voice.AgyVoicePreferences.voices
+    val speeds = ai.antigem.data.voice.AgyVoicePreferences.speeds
+
+    SettingsCardRow {
+        SettingsGroupLabel("Live Call & Tap Action")
+        SettingsChoice(
+            "Single-Tap Action",
+            s.tapAction,
+            listOf(
+                PetSettings.TAP_ACTION_LIVE_CALL to "Live Voice Call (Antigravity)",
+                PetSettings.TAP_ACTION_VOICE_CHAT to "Pet Voice Chat (Mic + Hinglish)",
+                PetSettings.TAP_ACTION_TYPE_CHAT to "Quick Type Chat (Floating Box)",
+                PetSettings.TAP_ACTION_OPEN_CHAT to "Open Active AI Chat",
+                PetSettings.TAP_ACTION_JARVIS to "Jarvis Voice Assistant",
+                PetSettings.TAP_ACTION_REACT to "Cute Reaction Only"
+            )
+        ) { v -> update { it.copy(tapAction = v) } }
+        Text(
+            when (s.tapAction) {
+                PetSettings.TAP_ACTION_LIVE_CALL -> "1 tap on the pet (inside or outside app) starts the real Antigravity Live Call right away!"
+                PetSettings.TAP_ACTION_VOICE_CHAT -> "1 tap starts mic listening and replies in the pet's speech bubble with natural voice + screen control."
+                PetSettings.TAP_ACTION_TYPE_CHAT -> "1 tap opens a compact floating Ask box so you can type from any app."
+                PetSettings.TAP_ACTION_OPEN_CHAT -> "1 tap opens the active AI chat."
+                PetSettings.TAP_ACTION_JARVIS -> "1 tap wakes Jarvis voice assistant."
+                else -> "Classic tap reaction (long-press menu still has Call, Ask & Voice)."
+            },
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SettingsRule()
+        Text(
+            "Live Call Voice",
+            Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Text(
+            "Tap a voice to preview and select it for your 1-tap pet call.",
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Spacer(Modifier.height(10.dp))
+        // 3x3 orb voice grid (matching Antigravity's native voice sheet)
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            voices.chunked(3).forEach { rowVoices ->
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    rowVoices.forEach { v ->
+                        val active = v.name == selectedVoice
+                        val borderCol = if (active) Color(v.core) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        val bgCol = if (active) Color(v.deep).copy(alpha = 0.28f) else MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.65f)
+                        Surface(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable {
+                                    ai.antigem.data.voice.AgyVoicePreferences.setVoice(v.name)
+                                    ai.antigem.data.voice.AgyVoicePreferences.setPicked()
+                                    ai.antigem.data.voice.AgyVoicePreview.play(context, v.name)
+                                },
+                            shape = RoundedCornerShape(14.dp),
+                            color = bgCol,
+                            border = BorderStroke(if (active) 1.5.dp else 1.dp, borderCol)
+                        ) {
+                            Column(Modifier.padding(horizontal = 9.dp, vertical = 8.dp)) {
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Box(
+                                            Modifier.size(16.dp).clip(CircleShape).background(
+                                                Brush.radialGradient(
+                                                    listOf(Color(v.glint), Color(v.core), Color(v.deep))
+                                                )
+                                            )
+                                        )
+                                        Text(
+                                            v.name,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    if (active) {
+                                        Icon(
+                                            Icons.Filled.Check,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(14.dp),
+                                            tint = Color(v.glint)
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    when {
+                                        previewPlaying == v.name -> "Playing..."
+                                        active -> "Selected"
+                                        else -> v.tone
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(14.dp))
+        Text(
+            "Language",
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        val langOptions = listOf(
+            ai.antigem.data.voice.AgyVoicePreferences.LANGUAGE_AUTO to "Phone language",
+            "en-US" to "English",
+            "hi-IN" to "हिन्दी · Hindi",
+            "ne-NP" to "नेपाली · Nepali",
+            "gu-IN" to "ગુજરાતી · Gujarati",
+            "bn-IN" to "বাংলা · Bangla"
+        )
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            langOptions.forEach { (tag, label) ->
+                val isSel = selectedLang == tag
+                FilterChip(
+                    selected = isSel,
+                    onClick = { ai.antigem.data.voice.AgyVoicePreferences.setLanguage(tag) },
+                    label = { Text(label, maxLines = 1) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Text(
+            "Speed",
+            Modifier.padding(horizontal = 16.dp),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(Modifier.height(6.dp))
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            speeds.forEach { sp ->
+                val label = if (sp == 1.0) "1×" else if (sp == 2.0) "2×" else "${sp}×"
+                val isSel = kotlin.math.abs(selectedSpeed - sp) < 0.01
+                FilterChip(
+                    selected = isSel,
+                    onClick = { ai.antigem.data.voice.AgyVoicePreferences.setSpeed(sp) },
+                    label = { Text(label, maxLines = 1) }
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Button(
+            onClick = { ai.antigem.ui.components.pet.PetVoiceChat.startLiveCall(context) },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            shape = RoundedCornerShape(14.dp)
+        ) {
+            Text("📞  Start Live Call ($selectedVoice)")
+        }
     }
 }
 
