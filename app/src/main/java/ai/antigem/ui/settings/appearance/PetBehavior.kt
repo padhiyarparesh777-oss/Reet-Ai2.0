@@ -262,6 +262,12 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
             }
         }
         Spacer(Modifier.height(SettingsGap))
+        PetLiveAwarenessCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
+        PetCheckInCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
+        PetMemoryAndLearnCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
         PetPermissionsCard()
         Spacer(Modifier.height(SettingsGap))
         PetAccountsAndJarvisCard(s, update)
@@ -269,6 +275,197 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
         PetLiveCallCard(s, update)
         Spacer(Modifier.height(SettingsGap))
         PetVoiceCard(s, update)
+    }
+}
+
+/**
+ * Brings Jarvis & Pet together in one place: live status + direct 1-tap links to every Jarvis section.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
+    val context = LocalContext.current
+    LaunchedEffect(Unit) { ai.antigem.data.jarvis.JarvisPreferences.init(context.applicationContext) }
+    val jarvisOn by ai.antigem.data.jarvis.JarvisPreferences.enabled.state.collectAsState()
+    val handsFree by ai.antigem.data.jarvis.JarvisPreferences.handsFree.state.collectAsState()
+    val a11yOk = ai.antigem.ui.components.pet.PetVoiceChat.isAccessibilityReady()
+
+    SettingsCardRow {
+        SettingsGroupLabel("Unified Jarvis & Reet Hub")
+        Text(
+            "All Jarvis controls live right here inside Pets — manage voice, wake words, persona, tasks & approvals in one place.",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                if (jarvisOn) "Jarvis: ON" else "Jarvis: OFF",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (jarvisOn) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (handsFree) "Hands-Free: ON" else "Hands-Free: OFF",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (handsFree) Color(0xFF22C55E) else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (a11yOk) "Screen: ON" else "Screen: OFF",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (a11yOk) Color(0xFF22C55E) else MaterialTheme.colorScheme.error
+            )
+        }
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS) }) { Text("Jarvis Home") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_WAKE) }) { Text("Wake Words") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_VOICE) }) { Text("Voice Output") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_PERSONALITY) }) { Text("Personality") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_AGENT) }) { Text("Agent") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_TASKS) }) { Text("Tasks") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_APPROVALS) }) { Text("Approvals") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_SETUP) }) { Text("Setup") }
+        }
+    }
+}
+
+/**
+ * Live phone awareness snapshot + Live Call screen-control toggles.
+ */
+@Composable
+internal fun PetLiveAwarenessCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    val snap = remember(s.liveScreenWatch) { ai.antigem.ui.components.pet.PetPhoneContext.snapshot(context) }
+    SettingsCardRow {
+        SettingsGroupLabel("Live Screen Watch & Call Phone Control")
+        Text(
+            "Now: ${snap.timeText} • Battery ${if (snap.batteryPct >= 0) "${snap.batteryPct}%" else "?"}${if (snap.charging) " ⚡" else ""} • WiFi ${if (snap.wifi) "ON" else "OFF"} • Apps: ${snap.installedApps.size}${if (snap.foregroundApp.isNotBlank()) " • Front: ${snap.foregroundApp}" else ""}",
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Live Call Voice Control",
+            s.liveCallControl,
+            { v -> update { it.copy(liveCallControl = v) } },
+            hint = "During an active Live Call, saying 'scroll down', 'open YouTube', 'tap Send', 'back', 'home' runs live on screen!"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Live Screen Watch",
+            s.liveScreenWatch,
+            { v -> update { it.copy(liveScreenWatch = v) } },
+            hint = "Lets Reet know your active app, battery, Wi-Fi & screen context while talking or checking in"
+        )
+    }
+}
+
+/**
+ * Proactive 3-4 hour check-in ("Tittu! Kya kar rahe ho?") with quiet hours & optional auto Live Call.
+ */
+@Composable
+internal fun PetCheckInCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    SettingsCardRow {
+        SettingsGroupLabel("Proactive Check-In (\"Tittu! Kya kar rahe ho?\")")
+        SettingsChoice(
+            "Check-In Interval",
+            s.checkInHours,
+            listOf(
+                0 to "Off",
+                2 to "Every 2 hours",
+                3 to "Every 3 hours",
+                4 to "Every 4 hours",
+                6 to "Every 6 hours"
+            )
+        ) { hrs ->
+            update { it.copy(checkInHours = hrs) }
+            ai.antigem.ui.components.pet.PetCheckInWorker.schedule(context, hrs)
+        }
+        SettingsRule()
+        SettingsSwitch(
+            "Quiet Hours (11 PM – 7 AM)",
+            s.checkInQuietHours,
+            { v -> update { it.copy(checkInQuietHours = v) } },
+            hint = "Skips check-ins at night while you sleep"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Auto Live Call on Check-In",
+            s.autoCallOnCheckIn,
+            { v -> update { it.copy(autoCallOnCheckIn = v) } },
+            hint = "ON: automatically starts a Live Voice Call every check-in"
+        )
+        SettingsRule()
+        TextButton(
+            onClick = { ai.antigem.ui.components.pet.PetCheckInWorker.triggerCheckInNow(context, s) },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Test Check-In Now (\"Tittu! Kya kar rahe ho?\")") }
+    }
+}
+
+/**
+ * Tittu's persistent personal memory + safe daily learning reflection journal.
+ */
+@Composable
+internal fun PetMemoryAndLearnCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    var profile by remember(s.tittuProfile) { mutableStateOf(s.tittuProfile) }
+    var learnLog by remember { mutableStateOf(ai.antigem.ui.components.pet.PetDailyLearnWorker.latestEntries(context)) }
+    SettingsCardRow {
+        SettingsGroupLabel("About Tittu & Daily Self-Learning")
+        Text(
+            "Write anything Reet should always remember about you (routine, likes, projects, favorite apps). She reads this whenever you talk.",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        OutlinedTextField(
+            value = profile,
+            onValueChange = { profile = it.take(1000) },
+            label = { Text("About Tittu (Reet's Memory)") },
+            placeholder = { Text("e.g. Call me Tittu. I love coding on Reet2.0, night owl, speak sweet Hinglish...") },
+            minLines = 3,
+            maxLines = 6,
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.End) {
+            TextButton(onClick = { update { it.copy(tittuProfile = profile) } }) { Text("Save Memory") }
+        }
+        SettingsRule()
+        SettingsSwitch(
+            "Daily Learning Log (Safe Background)",
+            s.dailyLearnEnabled,
+            { v ->
+                update { it.copy(dailyLearnEnabled = v) }
+                ai.antigem.ui.components.pet.PetDailyLearnWorker.schedule(context, v)
+            },
+            hint = "Saves daily habit insights & tips to ~/.antigem/reet_learning_log.md (never silently edits app code without your approval)"
+        )
+        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+            TextButton(onClick = {
+                ai.antigem.ui.components.pet.PetDailyLearnWorker.runReflectionNow(context, s.copy(tittuProfile = profile))
+                learnLog = ai.antigem.ui.components.pet.PetDailyLearnWorker.latestEntries(context)
+            }) { Text("Learn & Reflect Now") }
+        }
+        if (learnLog.isNotBlank()) {
+            Text(
+                learnLog.take(700),
+                Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

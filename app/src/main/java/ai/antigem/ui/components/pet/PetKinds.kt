@@ -61,6 +61,20 @@ data class PetSettings(
     val petAgyAccount: String = "",
     /** Saved Antigravity account email assigned to the Default App (blank = keep active). */
     val defaultAgyAccount: String = "",
+    /** Execute tap/scroll/open/back/home voice commands LIVE during an active Live Call. */
+    val liveCallControl: Boolean = true,
+    /** Let Reet read current foreground app & screen context so she knows what Tittu is doing. */
+    val liveScreenWatch: Boolean = true,
+    /** Proactive "Tittu! Kya kar rahe ho?" check-in interval in hours (0 = off; default 3). */
+    val checkInHours: Int = 3,
+    /** Skip check-ins during quiet night hours (23:00 - 07:00). */
+    val checkInQuietHours: Boolean = true,
+    /** Automatically start a Live Voice Call on each scheduled check-in. */
+    val autoCallOnCheckIn: Boolean = false,
+    /** Safe daily background reflection & habit log (~/.antigem/reet_learning_log.md). */
+    val dailyLearnEnabled: Boolean = true,
+    /** Personal notes/facts about Tittu that Reet always remembers. */
+    val tittuProfile: String = "",
     val looks: Map<PetKind, PetLook> = emptyMap(),
     /** The picture pet shown when [kind] is [PetKind.PACK]. */
     val packId: String = "",
@@ -140,6 +154,13 @@ data class PetSettings(
         put("autoCallDone", autoCallOnDone)
         put("petAcc", petAgyAccount)
         put("defAcc", defaultAgyAccount)
+        put("liveCallCtrl", liveCallControl)
+        put("liveScreenWatch", liveScreenWatch)
+        put("checkInHrs", checkInHours)
+        put("checkInQuiet", checkInQuietHours)
+        put("autoCallCheckIn", autoCallOnCheckIn)
+        put("dailyLearn", dailyLearnEnabled)
+        put("tittuProfile", tittuProfile)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
         })
@@ -258,6 +279,13 @@ data class PetSettings(
                     autoCallOnDone = o.optBoolean("autoCallDone", false),
                     petAgyAccount = o.optString("petAcc", "").take(120),
                     defaultAgyAccount = o.optString("defAcc", "").take(120),
+                    liveCallControl = o.optBoolean("liveCallCtrl", true),
+                    liveScreenWatch = o.optBoolean("liveScreenWatch", true),
+                    checkInHours = o.optInt("checkInHrs", 3).coerceIn(0, 24),
+                    checkInQuietHours = o.optBoolean("checkInQuiet", true),
+                    autoCallOnCheckIn = o.optBoolean("autoCallCheckIn", false),
+                    dailyLearnEnabled = o.optBoolean("dailyLearn", true),
+                    tittuProfile = o.optString("tittuProfile", "").take(1000),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

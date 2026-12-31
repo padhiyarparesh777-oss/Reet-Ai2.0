@@ -150,6 +150,18 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                     PET_POWER to Power, open = open)
             }
         }
+        part("jarvis_hub", "card") {
+            PetUnifiedJarvisCard(open)
+        }
+        part("live_awareness", "card") {
+            PetLiveAwarenessCard(s, prefs::update)
+        }
+        part("checkin", "card") {
+            PetCheckInCard(s, prefs::update)
+        }
+        part("memory_learn", "card") {
+            PetMemoryAndLearnCard(s, prefs::update)
+        }
         part("live_call", "card") {
             PetLiveCallCard(s, prefs::update)
         }

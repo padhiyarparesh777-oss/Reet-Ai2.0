@@ -119,6 +119,8 @@ object PetVoiceChat {
     /** Set by dual wake words: "Hey Reet" -> false (female), "Hey Jarvis" -> true (male). */
     @Volatile private var wakeMaleMode = false
     private var completionsWatching = false
+    private var liveCallWatching = false
+    private var lastHandledCallLineKey = -1L
 
     private var transcriber: AndroidSpeechTranscriber? = null
     private var activeJob: Job? = null
@@ -157,6 +159,57 @@ object PetVoiceChat {
         if (!completionsWatching) {
             completionsWatching = true
             startCompletionWatcher(app!!)
+            scope.launch {
+                val raw = runCatching { AuthPreferences(app!!).petSettingsJson.first() }.getOrDefault("")
+                val st = PetSettings.fromJson(raw)
+                PetCheckInWorker.schedule(app!!, st.checkInHours)
+                PetDailyLearnWorker.schedule(app!!, st.dailyLearnEnabled)
+            }
+        }
+        if (!liveCallWatching) {
+            liveCallWatching = true
+            startLiveCallCommandWatcher(app!!)
+        }
+    }
+
+    /** Shows a proactive greeting/message on the pet bubble and optionally speaks it aloud. */
+    fun showExternalMessage(msg: String, speakIt: Boolean, settings: PetSettings) {
+        scope.launch {
+            if (speakIt) {
+                _phase.value = Phase.SPEAKING
+                showBubble(msg)
+                speak(msg, settings.copy(voiceEnabled = true), setPhase = false)
+                _phase.value = Phase.IDLE
+                showBubble(msg, 5500L)
+            } else {
+                showBubble(msg, 6000L)
+            }
+        }
+    }
+
+    /** Watches completed user lines during an active Live Call so spoken commands control the phone live! */
+    private fun startLiveCallCommandWatcher(ctx: Context) {
+        scope.launch {
+            AgyVoiceCall.state.collect { callState ->
+                if (!callState.inCall) {
+                    lastHandledCallLineKey = -1L
+                    return@collect
+                }
+                val lastUser = callState.lines.lastOrNull {
+                    it.role == AgyVoiceCall.Role.USER && !it.interim && it.text.isNotBlank()
+                } ?: return@collect
+                if (lastUser.key == lastHandledCallLineKey) return@collect
+                lastHandledCallLineKey = lastUser.key
+
+                val raw = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
+                val settings = PetSettings.fromJson(raw)
+                if (!settings.liveCallControl || !AndroidAutomation.isServiceRunning()) return@collect
+
+                val done = runCatching { tryQuickAccessibilityCommand(ctx, lastUser.text) }.getOrNull()
+                if (done != null) {
+                    showBubble("✓ $done", 2800L)
+                }
+            }
         }
     }
 
@@ -621,6 +674,11 @@ object PetVoiceChat {
         }
 
         val canControl = settings.voiceControl && AndroidAutomation.isServiceRunning()
+        val phoneAwareness = if (settings.liveScreenWatch) {
+            "\nPhone context: ${PetPhoneContext.compactSummary(ctx, settings)}"
+        } else if (settings.tittuProfile.isNotBlank()) {
+            "\nAbout Tittu: ${settings.tittuProfile.trim().take(500)}"
+        } else ""
         val screenNote = if (canControl && shouldAttachScreen(userText)) {
             val summary = withContext(Dispatchers.IO) { compactScreenSummary(ctx) }
             if (summary.isNotBlank()) "\nCurrent screen UI: $summary" else ""
@@ -628,7 +686,7 @@ object PetVoiceChat {
 
         val rawReply = runCatching {
             withContext(Dispatchers.IO) {
-                sendAndAwaitReply(ctx, vm, agent, name, userText + screenNote, canControl)
+                sendAndAwaitReply(ctx, vm, agent, name, userText + phoneAwareness + screenNote, canControl)
             }
         }.getOrElse { e ->
             Log.w(TAG, "Pet AI error: ${e.message}")
