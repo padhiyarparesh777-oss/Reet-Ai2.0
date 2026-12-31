@@ -1277,6 +1277,33 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
             switchStatus?.let {
                 Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
             }
+            SettingsRule()
+            SettingsSwitch(
+                "Auto-Switch Account on Low Quota",
+                s.autoSwitchAccountOnQuota,
+                { v ->
+                    update { it.copy(autoSwitchAccountOnQuota = v) }
+                    if (v) ai.antigem.ui.components.pet.PetVoiceChat.resetQuotaSwitchCycle()
+                },
+                hint = "When active model quota drops to threshold (and no reply is running), switches to the next saved account automatically"
+            )
+            if (s.autoSwitchAccountOnQuota) {
+                SettingsRule()
+                SettingsChoice(
+                    "Switch When Quota ≤",
+                    s.autoSwitchThresholdPct,
+                    listOf(0 to "0% (Exhausted)", 5 to "5%", 10 to "10%", 15 to "15%")
+                ) { v ->
+                    update { it.copy(autoSwitchThresholdPct = v) }
+                    ai.antigem.ui.components.pet.PetVoiceChat.resetQuotaSwitchCycle()
+                }
+                Text(
+                    "Safe mode: 90s cooldown between switches, never cuts off an active reply, and stops once all saved accounts are tried.",
+                    Modifier.padding(start = 16.dp, end = 16.dp, bottom = 8.dp),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }

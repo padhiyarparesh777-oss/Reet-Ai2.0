@@ -454,3 +454,5 @@ Open **Settings → Appearance → Pets → Outside** (or **Pet hub**). Under **
 During a floating live call, the compact draggable mini card shows a scrollable 2–3 line reply with **Mute**, **End**, **Minimize** and **Expand** controls without covering half the screen.
 
 Under **Chat Auditor & Agent Control**, turn on **Auto-Audit on Chat Finish** or tap **Run Full Audit** (or say *"audit chats"*). Flagged errors and unfinished turns appear with an editable fix prompt and target agent. Nothing is sent automatically: review the prompt and tap **Approve & Send**, or use **Delegate New Task** to send a new goal to any enabled agent.
+
+Under **Antigravity Accounts (Pet vs Default App)**, turn on **Auto-Switch Account on Low Quota** and pick a threshold (**0%**, **5%**, **10%** or **15%**) to automatically switch to another saved Antigravity account when the active model runs low on quota. Switching waits until no reply is running, enforces a 90-second cooldown, and stops if every saved account is already exhausted.

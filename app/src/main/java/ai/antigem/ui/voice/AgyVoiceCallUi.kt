@@ -1039,44 +1039,49 @@ fun AgyVoiceFloatingMiniCard(
                 .background(Brush.verticalGradient(listOf(rgb(voice.deep).copy(alpha = 0.96f), Ink.copy(alpha = 0.95f))))
                 .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
-            // Compact draggable header
+            // Compact header: drag handle ONLY on the orb/title area so buttons always receive taps!
             Row(
-                Modifier.fillMaxWidth().then(dragHeader),
+                Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    Modifier
-                        .size(18.dp)
-                        .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                        .clip(CircleShape)
-                        .background(Brush.radialGradient(listOf(rgb(voice.glint), rgb(voice.core), rgb(voice.deep))))
-                )
-                Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        st.title.ifBlank { if (st.provider == AgyVoiceCall.Provider.CODEX) "Codex" else "Reet Call" },
-                        color = Color.White,
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                Row(
+                    Modifier.weight(1f).then(dragHeader).padding(end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        Modifier
+                            .size(18.dp)
+                            .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                            .clip(CircleShape)
+                            .background(Brush.radialGradient(listOf(rgb(voice.glint), rgb(voice.core), rgb(voice.deep))))
                     )
-                    Text(
-                        clock ?: statusLine(st, agentWorking),
-                        color = Color.White.copy(alpha = 0.65f),
-                        fontSize = 10.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            st.title.ifBlank { if (st.provider == AgyVoiceCall.Provider.CODEX) "Codex" else "Reet Call" },
+                            color = Color.White,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            clock ?: statusLine(st, agentWorking),
+                            color = Color.White.copy(alpha = 0.65f),
+                            fontSize = 10.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
-                IconButton(onClick = { if (failed) AgyVoiceCall.end() else onMinimize() }, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, L.voice.agyVoiceCallUi.minimize, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(18.dp))
+                IconButton(onClick = { if (failed) AgyVoiceCall.end() else onMinimize() }, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.KeyboardArrowDown, L.voice.agyVoiceCallUi.minimize, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
                 }
-                IconButton(onClick = onExpand, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, L.common.open, tint = Color.White.copy(alpha = 0.8f), modifier = Modifier.size(16.dp))
+                IconButton(onClick = onExpand, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, L.common.open, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
                 }
-                IconButton(onClick = onHide, modifier = Modifier.size(28.dp)) {
-                    Icon(Icons.Rounded.VisibilityOff, L.voice.agyVoiceCallUi.hideForThisCall, tint = Color.White.copy(alpha = 0.6f), modifier = Modifier.size(16.dp))
+                IconButton(onClick = onHide, modifier = Modifier.size(32.dp)) {
+                    Icon(Icons.Rounded.VisibilityOff, L.voice.agyVoiceCallUi.hideForThisCall, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
                 }
             }
             // Compact 2-3 line scrollable reply area so long responses never block the screen

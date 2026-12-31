@@ -95,6 +95,10 @@ data class PetSettings(
     val autoAuditOnFinish: Boolean = true,
     /** When true, full chat audit also asks the Pet AI backend to analyze flagged chats and draft smarter fix prompts. */
     val aiDeepAudit: Boolean = true,
+    /** Automatically switch to another saved Antigravity account when the active model's quota hits threshold. */
+    val autoSwitchAccountOnQuota: Boolean = false,
+    /** Quota percent threshold (0, 5, 10, 15) at or below which auto account switching triggers. */
+    val autoSwitchThresholdPct: Int = 5,
     val looks: Map<PetKind, PetLook> = emptyMap(),
     /** The picture pet shown when [kind] is [PetKind.PACK]. */
     val packId: String = "",
@@ -191,6 +195,8 @@ data class PetSettings(
         put("customAiSys", customAiSystemPrompt)
         put("autoAudit", autoAuditOnFinish)
         put("aiDeepAudit", aiDeepAudit)
+        put("autoSwitchAcc", autoSwitchAccountOnQuota)
+        put("autoSwitchPct", autoSwitchThresholdPct)
         put("looks", JSONObject().apply {
             looks.forEach { (k, l) -> put(k.id, JSONObject().put("p", l.palette).put("o", l.option).put("n", l.nickname)) }
         })
@@ -336,6 +342,8 @@ data class PetSettings(
                     customAiSystemPrompt = o.optString("customAiSys", "").take(800),
                     autoAuditOnFinish = o.optBoolean("autoAudit", true),
                     aiDeepAudit = o.optBoolean("aiDeepAudit", true),
+                    autoSwitchAccountOnQuota = o.optBoolean("autoSwitchAcc", false),
+                    autoSwitchThresholdPct = o.optInt("autoSwitchPct", 5).coerceIn(0, 25),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

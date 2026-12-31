@@ -53,6 +53,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -88,6 +89,7 @@ object PetVoiceChat {
     private const val REPLY_TIMEOUT_MS = 40_000L
     private const val TTS_CHUNK_CHARS = 165
     private const val MAX_CUSTOM_HISTORY = 16
+    private const val AUTO_SWITCH_COOLDOWN_MS = 90_000L
 
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
@@ -128,6 +130,10 @@ object PetVoiceChat {
     @Volatile private var wakeMaleMode = false
     private var completionsWatching = false
     private var liveCallWatching = false
+    private var quotaWatchJob: Job? = null
+    private val triedExhaustedEmails = mutableSetOf<String>()
+    private var notifiedAllExhausted = false
+    private var lastAutoSwitchAtMs = 0L
     private var lastHandledCallLineKey = -1L
 
     private var transcriber: AndroidSpeechTranscriber? = null
@@ -176,6 +182,93 @@ object PetVoiceChat {
             liveCallWatching = true
             startLiveCallCommandWatcher(app!!)
             PetLiveScreenShare.observeLiveCall(app!!)
+        }
+        if (vm != null) {
+            startQuotaAutoSwitchWatcher(app!!, vm)
+        }
+    }
+
+    /** Resets exhausted-account tracking so auto-switching can cycle through saved accounts again. */
+    fun resetQuotaSwitchCycle() {
+        triedExhaustedEmails.clear()
+        notifiedAllExhausted = false
+        lastAutoSwitchAtMs = 0L
+    }
+
+    /**
+     * Watches Antigravity model quota and safely switches to another saved account when quota hits the user's
+     * threshold (never interrupts an active reply, cools down 90s between switches, and stops if all are exhausted).
+     */
+    private fun startQuotaAutoSwitchWatcher(ctx: Context, vm: ChatViewModel) {
+        quotaWatchJob?.cancel()
+        quotaWatchJob = scope.launch {
+            combine(
+                vm.agyBackend.quotas,
+                vm.agyBackend.selectedModelId,
+                AgyAccounts.state
+            ) { quotas, modelId, accState -> Triple(quotas, modelId, accState) }
+                .collect { (quotas, modelId, accState) ->
+                    val raw = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
+                    val settings = PetSettings.fromJson(raw)
+                    if (!settings.autoSwitchAccountOnQuota) return@collect
+
+                    val q = quotas.firstOrNull { it.modelId == modelId } ?: return@collect
+                    val rem = q.pillRemaining ?: q.remainingFraction ?: return@collect
+                    val remPct = (rem * 100f).coerceIn(0f, 100f)
+
+                    val st = accState ?: run {
+                        AgyAccounts.refresh()
+                        return@collect
+                    }
+                    val currentEmail = st.current.email.trim()
+                    if (!st.current.signedIn || currentEmail.isEmpty()) return@collect
+
+                    // Quota recovered (e.g. window reset) — allow this account to be used again.
+                    if (remPct > settings.autoSwitchThresholdPct + 10f) {
+                        triedExhaustedEmails.remove(currentEmail.lowercase(Locale.ROOT))
+                        notifiedAllExhausted = false
+                        return@collect
+                    }
+
+                    if (remPct > settings.autoSwitchThresholdPct) return@collect
+                    if (AgyAccounts.busy.value || AgyAccounts.replyRunning()) return@collect
+                    val now = System.currentTimeMillis()
+                    if (now - lastAutoSwitchAtMs < AUTO_SWITCH_COOLDOWN_MS) return@collect
+                    if (st.accounts.size < 2) return@collect
+
+                    triedExhaustedEmails.add(currentEmail.lowercase(Locale.ROOT))
+                    val eligible = st.accounts.filter {
+                        val em = it.email.trim().lowercase(Locale.ROOT)
+                        em.isNotEmpty() && em != currentEmail.lowercase(Locale.ROOT) && em !in triedExhaustedEmails
+                    }
+                    if (eligible.isEmpty()) {
+                        if (!notifiedAllExhausted) {
+                            notifiedAllExhausted = true
+                            val msg = "Saare saved accounts ka quota kam ho gaya hai Tittu!"
+                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                        }
+                        return@collect
+                    }
+
+                    val preferred = eligible.firstOrNull {
+                        it.email.equals(settings.petAgyAccount, ignoreCase = true) ||
+                            it.email.equals(settings.defaultAgyAccount, ignoreCase = true)
+                    }
+                    val next = preferred ?: eligible.minByOrNull { it.usedAt } ?: return@collect
+
+                    lastAutoSwitchAtMs = now
+                    notifiedAllExhausted = false
+                    AgyAccounts.switchTo(next.email, saveCurrent = true) { err ->
+                        if (err == null) {
+                            resetPetChat()
+                            val msg = "Quota ${remPct.toInt()}% tha — ${next.email} pe auto-switch kar diya!"
+                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                        } else {
+                            Log.w(TAG, "Auto account switch failed: ${err.message}")
+                            showBubble("Auto switch fail: ${err.message ?: "unknown"}", 4000L)
+                        }
+                    }
+                }
         }
     }
 
@@ -304,7 +397,14 @@ object PetVoiceChat {
     }
 
     fun updateVm(vm: ChatViewModel?) {
-        if (vm != null) vmRef = vm
+        if (vm != null) {
+            val changed = vmRef !== vm
+            vmRef = vm
+            val ctx = app
+            if (ctx != null && (changed || quotaWatchJob == null)) {
+                startQuotaAutoSwitchWatcher(ctx, vm)
+            }
+        }
     }
 
     fun hasMicPermission(context: Context): Boolean =
