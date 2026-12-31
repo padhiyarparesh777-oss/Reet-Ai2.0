@@ -67,6 +67,8 @@ internal class WakePhraseCapture(val phrase: Regex) {
     private var command: String? = null
     private var changedAt = 0L
     private var startedAt = 0L
+    var matchedWord: String = ""
+        private set
 
     @Synchronized
     fun heard(text: String, isFinal: Boolean, now: Long) {
@@ -74,7 +76,10 @@ internal class WakePhraseCapture(val phrase: Regex) {
         val next = if (prefix != null) {
             "$prefix $text".trim()
         } else {
-            phrase.find(text)?.let { text.substring(it.range.last + 1).trim(' ', ',', '.', '!', '?') }
+            phrase.find(text)?.let {
+                matchedWord = it.value
+                text.substring(it.range.last + 1).trim(' ', ',', '.', '!', '?')
+            }
         }
         if (isFinal) committed = next
         if (next != command) {
@@ -2146,7 +2151,8 @@ object JarvisController {
     // ------------------------------------------------------------------ wake phrase
 
     private val nameAliases = mapOf(
-        "jarvis" to listOf("jarvis", "jervis", "jarvas", "jarves", "jarvys", "javis", "jarviss", "jarvi")
+        "jarvis" to listOf("jarvis", "jervis", "jarvas", "jarves", "jarvys", "javis", "jarviss", "jarvi"),
+        "reet" to listOf("reet", "reetu", "ritu", "rit", "reeth", "read", "reeta")
     )
     @Volatile private var wakeKey = ""
     @Volatile private var wakeRegexCache: Regex? = null
@@ -2198,7 +2204,24 @@ object JarvisController {
         }
         val limit = JarvisPreferences.maxListenSeconds.value.coerceIn(15, 300) * 1000L
         val rest = capture.settled(SystemClock.elapsedRealtime(), limit) ?: return
+        val woke = capture.matchedWord.lowercase()
         stopWake()
+        // Dual wake word persona: "Hey Reet" -> female voice (Cleo), "Hey Jarvis" -> male voice (Arlo)
+        val isReet = woke.contains("reet") || woke.contains("rit") || woke.contains("read")
+        val isJarvis = woke.contains("jarv") || woke.contains("jerv") || woke.contains("javis")
+        if (isReet) {
+            ai.antigem.data.voice.AgyVoicePreferences.init(app)
+            ai.antigem.data.voice.AgyVoicePreferences.setVoice("Cleo")
+            ai.antigem.data.voice.AgyVoicePreferences.setPicked()
+            JarvisPreferences.persona.set("female")
+            ai.antigem.ui.components.pet.PetVoiceChat.setWakePersona(isMale = false)
+        } else if (isJarvis) {
+            ai.antigem.data.voice.AgyVoicePreferences.init(app)
+            ai.antigem.data.voice.AgyVoicePreferences.setVoice("Arlo")
+            ai.antigem.data.voice.AgyVoicePreferences.setPicked()
+            JarvisPreferences.persona.set("male")
+            ai.antigem.ui.components.pet.PetVoiceChat.setWakePersona(isMale = true)
+        }
         scope.launch {
             when {
                 // auto send: what followed the wake phrase goes out as it is

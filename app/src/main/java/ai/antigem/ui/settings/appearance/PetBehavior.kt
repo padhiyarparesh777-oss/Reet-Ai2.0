@@ -262,9 +262,238 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
             }
         }
         Spacer(Modifier.height(SettingsGap))
+        PetPermissionsCard()
+        Spacer(Modifier.height(SettingsGap))
+        PetAccountsAndJarvisCard(s, update)
+        Spacer(Modifier.height(SettingsGap))
         PetLiveCallCard(s, update)
         Spacer(Modifier.height(SettingsGap))
         PetVoiceCard(s, update)
+    }
+}
+
+/**
+ * All permissions needed for full phone control, floating overlay, wake words, and Default Digital Assistant App.
+ */
+@Composable
+internal fun PetPermissionsCard() {
+    val context = LocalContext.current
+    val owner = LocalLifecycleOwner.current
+    var tick by remember { mutableIntStateOf(0) }
+    if (LocalSettingsReady.current) DisposableEffect(owner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) tick++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
+    val overlayOk = remember(tick) { android.provider.Settings.canDrawOverlays(context) }
+    val micOk = remember(tick) { ai.antigem.ui.components.pet.PetVoiceChat.hasMicPermission(context) }
+    val a11yOk = remember(tick) { ai.antigem.ui.components.pet.PetVoiceChat.isAccessibilityReady() }
+    val notifOk = remember(tick) {
+        android.os.Build.VERSION.SDK_INT < 33 ||
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+    }
+    val assistantOk = remember(tick) { ai.antigem.ui.components.pet.PetVoiceChat.isDefaultAssistant(context) }
+    val batteryOk = remember(tick) {
+        val pm = context.getSystemService(android.os.PowerManager::class.java)
+        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+    }
+
+    @Composable
+    fun PermRow(title: String, ok: Boolean, hint: String, onGrant: () -> Unit) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f).padding(end = 8.dp)) {
+                Text(title, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+                Text(hint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            if (ok) {
+                Text("✓ ON", style = MaterialTheme.typography.labelMedium, color = Color(0xFF22C55E), fontWeight = FontWeight.SemiBold)
+            } else {
+                TextButton(onClick = onGrant) { Text("Allow") }
+            }
+        }
+    }
+
+    SettingsCardRow {
+        SettingsGroupLabel("Permissions Needed (All)")
+        PermRow("Display over other apps", overlayOk, "Float pet over home screen & other apps") {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        SettingsRule()
+        PermRow("Microphone", micOk, "Talk to Reet / Jarvis & wake words") {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        SettingsRule()
+        PermRow("Accessibility (Screen Control)", a11yOk, "Read screen, tap, scroll & open apps") {
+            ai.antigem.ui.components.pet.PetVoiceChat.openAccessibilitySettings(context)
+        }
+        SettingsRule()
+        PermRow("Notifications", notifOk, "Task completion alerts & background service") {
+            runCatching {
+                val intent = if (android.os.Build.VERSION.SDK_INT >= 26) {
+                    android.content.Intent(android.provider.Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                        .putExtra(android.provider.Settings.EXTRA_APP_PACKAGE, context.packageName)
+                } else {
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    )
+                }.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(intent)
+            }
+        }
+        SettingsRule()
+        PermRow("Default Assistant App", assistantOk, "Set Reet2.0 as your phone's assistant") {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(android.provider.Settings.ACTION_VOICE_INPUT_SETTINGS)
+                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        SettingsRule()
+        PermRow("Battery Unrestricted", batteryOk, "Keep pet & wake word alive in background") {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Antigravity Account switcher (Pet vs Default App), Jarvis brain connection, Dual Wake Words
+ * ("Hey Reet" female / "Hey Jarvis" male), and task-completion auto announce / live call.
+ */
+@Composable
+internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
+    val context = LocalContext.current
+    val accState by ai.antigem.data.remote.AgyAccounts.state.collectAsState()
+    val accBusy by ai.antigem.data.remote.AgyAccounts.busy.collectAsState()
+    val wakeOn by ai.antigem.data.jarvis.JarvisPreferences.hotword.state.collectAsState()
+    val wakePhrase by ai.antigem.data.jarvis.JarvisPreferences.wakePhrase.state.collectAsState()
+    val callCaptions by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+    var switchStatus by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        ai.antigem.data.jarvis.JarvisPreferences.init(context.applicationContext)
+        ai.antigem.data.remote.AgyAccounts.refresh()
+    }
+
+    val savedAccounts = accState?.accounts.orEmpty()
+    val activeEmail = accState?.current?.email.orEmpty()
+    val accountOptions = listOf("" to "Keep active") + savedAccounts.map { it.email to it.email }
+
+    SettingsCardRow {
+        SettingsGroupLabel("Jarvis Brain, Dual Wake Words & Task Alerts")
+        SettingsSwitch(
+            "Connect All Jarvis Functions to Pet",
+            s.useJarvisBrain,
+            { v -> update { it.copy(useJarvisBrain = v) } },
+            hint = "Pet uses Jarvis's full tools, chats, commands & automation when Jarvis is ON"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Dual Wake Words (Hey Reet / Hey Jarvis)",
+            wakeOn == "phrase",
+            { on -> ai.antigem.ui.components.pet.PetVoiceChat.setDualWakeWords(context, on) },
+            hint = "\"Hey Reet\" → Female voice (Cleo) • \"Hey Jarvis\" → Male voice (Arlo) | Active: $wakePhrase"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Show Live Call Text Bubble on Pet",
+            callCaptions,
+            { ai.antigem.ui.components.pet.PetVoiceChat.toggleCallCaptions() },
+            hint = "Double-tap the pet during a Live Call to turn captions ON/OFF"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Announce Finished Tasks",
+            s.autoAnnounceDone,
+            { v -> update { it.copy(autoAnnounceDone = v) } },
+            hint = "When an Antigravity/agent task finishes, Reet speaks & pops a bubble"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Auto Live Call on Task Done",
+            s.autoCallOnDone,
+            { v -> update { it.copy(autoCallOnDone = v) } },
+            hint = "Automatically starts a Live Voice Call when a chat task completes"
+        )
+        SettingsRule()
+        SettingsGroupLabel("Antigravity Accounts (Pet vs Default App)")
+        if (savedAccounts.isEmpty()) {
+            Text(
+                "No saved Antigravity accounts found yet. Active: ${activeEmail.ifBlank { "not signed in" }}. Add both accounts in Settings → Antigravity → Accounts.",
+                Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            Text(
+                "Active now: ${activeEmail.ifBlank { "none" }} • Antigravity runs one hub login at a time, so use 1-tap switch below.",
+                Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            SettingsChoice("Pet Account", s.petAgyAccount, accountOptions) { v ->
+                update { it.copy(petAgyAccount = v) }
+            }
+            SettingsRule()
+            SettingsChoice("Default App Account", s.defaultAgyAccount, accountOptions) { v ->
+                update { it.copy(defaultAgyAccount = v) }
+            }
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly
+            ) {
+                TextButton(
+                    enabled = !accBusy && s.petAgyAccount.isNotBlank(),
+                    onClick = {
+                        switchStatus = "Switching to Pet account..."
+                        ai.antigem.ui.components.pet.PetVoiceChat.switchToAccount(s.petAgyAccount) { err ->
+                            switchStatus = err ?: "Switched to Pet account: ${s.petAgyAccount}"
+                        }
+                    }
+                ) { Text("Use Pet Acc") }
+                TextButton(
+                    enabled = !accBusy && s.defaultAgyAccount.isNotBlank(),
+                    onClick = {
+                        switchStatus = "Switching to Default App account..."
+                        ai.antigem.ui.components.pet.PetVoiceChat.switchToAccount(s.defaultAgyAccount) { err ->
+                            switchStatus = err ?: "Switched to Default App: ${s.defaultAgyAccount}"
+                        }
+                    }
+                ) { Text("Use Default Acc") }
+            }
+            switchStatus?.let {
+                Text(it, Modifier.padding(horizontal = 16.dp, vertical = 6.dp), style = MaterialTheme.typography.bodySmall)
+            }
+        }
     }
 }
 

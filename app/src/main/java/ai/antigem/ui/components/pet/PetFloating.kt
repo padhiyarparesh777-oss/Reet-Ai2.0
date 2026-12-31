@@ -487,7 +487,10 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         PetHandover.save(s, overlay = true)
 
         stageWin?.let { w ->
-            val hasVoiceBubble = PetVoiceChat.bubbleText.value.isNotEmpty()
+            val callState = ai.antigem.data.voice.AgyVoiceCall.state.value
+            val hasCallCaption = callState.inCall && PetVoiceChat.callCaptionsVisible.value &&
+                callState.lines.any { it.text.isNotBlank() }
+            val hasVoiceBubble = PetVoiceChat.bubbleText.value.isNotEmpty() || hasCallCaption
             if (s.speechVisible || hasVoiceBubble || particlesAlive(s)) {
                 ses.stageHideJob?.cancel()
                 ses.stageHideJob = null
@@ -638,6 +641,8 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val voicePhase by PetVoiceChat.phase.collectAsState()
         val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
         val inputOpen by PetVoiceChat.inputOpen.collectAsState()
+        val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
         LaunchedEffect(agentWorking, voicePhase) {
             s.setAgentWorking(agentWorking || voicePhase == PetVoiceChat.Phase.THINKING)
             if (voicePhase == PetVoiceChat.Phase.SPEAKING) {
@@ -645,7 +650,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 s.jump(160f)
             }
         }
-        LaunchedEffect(voiceBubble, inputOpen) {
+        LaunchedEffect(voiceBubble, inputOpen, callState.lines.lastOrNull()?.text, callState.inCall, callCaptionsOn) {
             follow(ses)
         }
         PetAttentionEffects(s, s.tuning.agentReact)
@@ -694,8 +699,20 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val s = ses.sim
         val opacity = ses.settings.opacity
         val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
-        val showBubble = voiceBubble.isNotEmpty() || s.speechVisible
-        val bubbleText = if (voiceBubble.isNotEmpty()) voiceBubble else s.speechText
+        val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
+        val callLine = if (callState.inCall && callCaptionsOn) {
+            callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
+                val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
+                "$who: ${ln.text.take(140)}"
+            }.orEmpty()
+        } else ""
+        val showBubble = callLine.isNotEmpty() || voiceBubble.isNotEmpty() || s.speechVisible
+        val bubbleText = when {
+            callLine.isNotEmpty() -> callLine
+            voiceBubble.isNotEmpty() -> voiceBubble
+            else -> s.speechText
+        }
         Layout(
             modifier = Modifier.fillMaxSize(),
             content = {
@@ -1047,12 +1064,21 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         longFired -> Unit
                         secondTap -> {
                             secondTap = false
-                            val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
-                            if (sim.tuning.haptics) {
-                                performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                            if (ai.antigem.data.voice.AgyVoiceCall.state.value.inCall) {
+                                val on = PetVoiceChat.toggleCallCaptions()
+                                if (sim.tuning.haptics) {
+                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                                }
+                                sim.say(if (on) "Live captions ON" else "Live captions OFF", 1.8f, force = true)
+                                session?.let { follow(it) }
+                            } else {
+                                val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
+                                if (sim.tuning.haptics) {
+                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                                }
+                                if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
+                                else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
                             }
-                            if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
-                            else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
                         }
                         else -> {
                             tapPending = true

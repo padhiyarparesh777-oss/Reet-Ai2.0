@@ -15,6 +15,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.content.ContextCompat
+import ai.antigem.data.agent.ChatCompletionMonitor
 import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.claude.ClaudeBridgeClient
 import ai.antigem.data.agent.claude.ClaudeChatBackend
@@ -28,16 +29,19 @@ import ai.antigem.data.agent.opencode.OpenCodeChatBackend
 import ai.antigem.data.automation.AndroidAutomation
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.AndroidSpeechTranscriber
+import ai.antigem.data.jarvis.JarvisController
+import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisText
 import ai.antigem.data.local.LocalEnvironmentManager
+import ai.antigem.data.preferences.AuthPreferences
+import ai.antigem.data.remote.AgyAccounts
 import ai.antigem.data.remote.AgyHubClient
 import ai.antigem.data.remote.PromptExpansion
 import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.voice.AgyVoicePreferences
 import ai.antigem.data.voice.VoiceCallLaunchActivity
 import ai.antigem.data.voice.VoiceCallLauncher
-import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.domain.chat.TrajectoryEngine
 import ai.antigem.domain.model.AgentKind
 import ai.antigem.domain.model.MessageRole
@@ -51,6 +55,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -107,6 +112,14 @@ object PetVoiceChat {
     private val _needsMic = MutableStateFlow(false)
     val needsMic: StateFlow<Boolean> = _needsMic.asStateFlow()
 
+    /** Live captions visibility on the pet during an active Antigravity Voice Call (double-tap toggles). */
+    private val _callCaptionsVisible = MutableStateFlow(true)
+    val callCaptionsVisible: StateFlow<Boolean> = _callCaptionsVisible.asStateFlow()
+
+    /** Set by dual wake words: "Hey Reet" -> false (female), "Hey Jarvis" -> true (male). */
+    @Volatile private var wakeMaleMode = false
+    private var completionsWatching = false
+
     private var transcriber: AndroidSpeechTranscriber? = null
     private var activeJob: Job? = null
     private var bubbleClearJob: Job? = null
@@ -141,6 +154,87 @@ object PetVoiceChat {
             prefs = app!!.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         }
         if (vm != null) vmRef = vm
+        if (!completionsWatching) {
+            completionsWatching = true
+            startCompletionWatcher(app!!)
+        }
+    }
+
+    /** Called by dual wake words ("Hey Reet" female / "Hey Jarvis" male). */
+    fun setWakePersona(isMale: Boolean) {
+        wakeMaleMode = isMale
+        showBubble(if (isMale) "Jarvis ready! Bolo sir." else "Haan Tittu! Reet sun rahi hai.", 2800L)
+    }
+
+    /** Double-tap during an active Live Call toggles live captions ON/OFF. */
+    fun toggleCallCaptions(): Boolean {
+        val next = !_callCaptionsVisible.value
+        _callCaptionsVisible.value = next
+        return next
+    }
+
+    /** Turns on/off dual wake words ("Hey Reet" female + "Hey Jarvis" male) using Jarvis's listener. */
+    fun setDualWakeWords(context: Context, enabled: Boolean) {
+        JarvisPreferences.init(context.applicationContext)
+        if (enabled) {
+            JarvisPreferences.enabled.set(true)
+            JarvisPreferences.voiceAssistant.set(true)
+            JarvisPreferences.handsFree.set(true)
+            JarvisPreferences.hotword.set("phrase")
+            JarvisPreferences.wakeMatch.set("name")
+            if (!JarvisPreferences.wakePhrase.value.contains("reet", ignoreCase = true)) {
+                JarvisPreferences.wakePhrase.set("hey reet, hey jarvis")
+            }
+        } else {
+            JarvisPreferences.hotword.set("push")
+        }
+    }
+
+    /** Switches Antigravity's active hub login to the chosen saved account (e.g. Pet vs Default App). */
+    fun switchToAccount(email: String, onDone: (String?) -> Unit = {}) {
+        val clean = email.trim()
+        if (clean.isEmpty()) { onDone("Select an account first"); return }
+        AgyAccounts.switchTo(clean, saveCurrent = true) { err ->
+            if (err == null) {
+                resetPetChat()
+                onDone(null)
+            } else {
+                onDone(err.message ?: "Account switch failed")
+            }
+        }
+    }
+
+    /** Checks if Reet2.0 is currently set as the phone's Default Digital Assistant App. */
+    fun isDefaultAssistant(context: Context): Boolean = runCatching {
+        val cur = android.provider.Settings.Secure.getString(context.contentResolver, "assistant").orEmpty()
+        cur.contains(context.packageName, ignoreCase = true)
+    }.getOrDefault(false)
+
+    /** Listens for completed Antigravity / agent tasks: announces aloud and optionally starts a Live Call. */
+    private fun startCompletionWatcher(ctx: Context) {
+        scope.launch {
+            ChatCompletionMonitor.events.collect { conv ->
+                val rawJson = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
+                val settings = PetSettings.fromJson(rawJson)
+                if (!settings.autoAnnounceDone && !settings.autoCallOnDone) return@collect
+                val label = conv.title.takeIf { it.isNotBlank() && it != "New Chat" } ?: "Task"
+                if (settings.autoCallOnDone && !AgyVoiceCall.state.value.inCall) {
+                    showBubble("Tittu! $label complete! Call laga rahi hoon...", 3500L)
+                    startLiveCall(ctx)
+                } else if (settings.autoAnnounceDone) {
+                    val msg = "Tittu! $label wala kaam pura ho gaya!"
+                    if (settings.voiceEnabled) {
+                        _phase.value = Phase.SPEAKING
+                        showBubble(msg)
+                        speak(msg, settings, setPhase = false)
+                        _phase.value = Phase.IDLE
+                        showBubble(msg, 4500L)
+                    } else {
+                        showBubble(msg, 5000L)
+                    }
+                }
+            }
+        }
     }
 
     fun updateVm(vm: ChatViewModel?) {
@@ -367,6 +461,13 @@ object PetVoiceChat {
                 replyAndSpeak(quickReply, settings)
                 return
             }
+        }
+        // Connect ALL Jarvis tools/functions when Jarvis Brain is enabled & attached
+        if (settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
+            showBubble("Jarvis se karwa rahi hoon... ✨", 3000L)
+            runCatching { JarvisController.submitText(userText) }
+                .onSuccess { return }
+                .onFailure { Log.w(TAG, "Jarvis handoff failed, using pet brain: ${it.message}") }
         }
         askAgentAndReply(userText, settings)
     }
@@ -770,19 +871,20 @@ object PetVoiceChat {
         if (setPhase) _phase.value = Phase.SPEAKING
         requestFocus()
         try {
+            val effectivePitch = if (wakeMaleMode) 0.88f else settings.voicePitch
             val engine = settings.voiceEngine
             if (engine == VOICE_CUSTOM_OPENAI) {
-                val ok = speakCustomOpenAi(clean, settings)
+                val ok = speakCustomOpenAi(clean, settings.copy(voicePitch = effectivePitch))
                 if (ok) return
                 Log.w(TAG, "Custom OpenAI-compatible TTS failed; falling back to free natural TTS")
             }
             if (engine != VOICE_DEVICE) {
                 val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
-                val ok = speakOnlineNatural(clean, lang, settings.voicePitch, settings.voiceRate)
+                val ok = speakOnlineNatural(clean, lang, effectivePitch, settings.voiceRate)
                 if (ok) return
                 Log.w(TAG, "Online TTS failed; falling back to device TTS")
             }
-            speakDeviceFallback(clean, settings.voicePitch, settings.voiceRate)
+            speakDeviceFallback(clean, effectivePitch, settings.voiceRate)
         } finally {
             abandonFocus()
             if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE

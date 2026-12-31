@@ -236,7 +236,10 @@ private fun FloatingPet(
                                     )
                                 },
                                 onDoubleTap = {
-                                    if (settings.outsideDoubleTap == PetSettings.TAP_FLOAT) {
+                                    if (ai.antigem.data.voice.AgyVoiceCall.state.value.inCall) {
+                                        val on = ai.antigem.ui.components.pet.PetVoiceChat.toggleCallCaptions()
+                                        sim.say(if (on) "Live captions ON" else "Live captions OFF", 1.8f, force = true)
+                                    } else if (settings.outsideDoubleTap == PetSettings.TAP_FLOAT) {
                                         runCatching {
                                             context.startActivity(
                                                 android.content.Intent(context, ai.antigem.ui.bubble.FloatingChatActivity::class.java).apply {
@@ -290,15 +293,27 @@ private fun FloatingPet(
                 )
             }
             val voiceBubble by ai.antigem.ui.components.pet.PetVoiceChat.bubbleText.collectAsState()
-            val showBubble = voiceBubble.isNotEmpty() || sim.speechVisible
-            val bubbleText = if (voiceBubble.isNotEmpty()) voiceBubble else sim.speechText
+            val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+            val callCaptionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+            val callLine = if (callState.inCall && callCaptionsOn) {
+                callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
+                    val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
+                    "$who: ${ln.text.take(140)}"
+                }.orEmpty()
+            } else ""
+            val activeText = when {
+                callLine.isNotEmpty() -> callLine
+                voiceBubble.isNotEmpty() -> voiceBubble
+                else -> sim.speechText
+            }
+            val showBubble = callLine.isNotEmpty() || voiceBubble.isNotEmpty() || sim.speechVisible
             AnimatedVisibility(
                 visible = showBubble,
                 modifier = Modifier.layoutId(ID_BUBBLE),
                 enter = fadeIn() + scaleIn(initialScale = 0.6f, transformOrigin = TransformOrigin(0.5f, 1f)),
                 exit = fadeOut() + scaleOut(targetScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 1f))
             ) {
-                MascotSpeechBubble(bubbleText)
+                MascotSpeechBubble(activeText)
             }
             AnimatedVisibility(
                 visible = sim.menuOpen,

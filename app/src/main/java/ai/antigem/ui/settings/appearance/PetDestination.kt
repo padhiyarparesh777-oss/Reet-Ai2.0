@@ -153,6 +153,12 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
         part("live_call", "card") {
             PetLiveCallCard(s, prefs::update)
         }
+        part("permissions", "card") {
+            PetPermissionsCard()
+        }
+        part("jarvis_accounts", "card") {
+            PetAccountsAndJarvisCard(s, prefs::update)
+        }
     }
 }
 
