@@ -1175,13 +1175,15 @@ internal fun PetPermissionsCard(open: ((SettingsSection) -> Unit)? = null) {
     }
 
     val writeSettingsOk = remember(tick) { ai.antigem.ui.components.pet.PetSystemActions.canWriteSystemSettings(context) }
+    val contactsOk = remember(tick) { ai.antigem.ui.components.pet.PetContactResolver.hasPermission(context) }
+    val notifListenerOk = remember(tick) { ai.antigem.ui.components.pet.PetNotificationListener.isAccessEnabled(context) }
     val adbState by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
     val adbOk = adbState.connectedDevice != null
     val termuxApiAppOk = remember(tick) { ai.antigem.data.local.LocalEnvironmentManager.isTermuxApiAppInstalled(context) }
     val termuxApiPkgOk = remember(tick) { ai.antigem.data.local.LocalEnvironmentManager.isTermuxApiPackageInstalled(context) }
     val termuxApiOk = termuxApiAppOk && termuxApiPkgOk
-    val readyCount = listOf(overlayOk, micOk, a11yOk, notifOk, assistantOk, batteryOk, writeSettingsOk, adbOk, termuxApiOk).count { it }
-    val totalCount = 9
+    val readyCount = listOf(overlayOk, micOk, a11yOk, notifOk, assistantOk, batteryOk, writeSettingsOk, contactsOk, notifListenerOk, adbOk, termuxApiOk).count { it }
+    val totalCount = 11
 
     @Composable
     fun PermRow(title: String, ok: Boolean, hint: String, actionLabel: String = "Allow", onGrant: () -> Unit) {
@@ -1288,6 +1290,21 @@ internal fun PetPermissionsCard(open: ((SettingsSection) -> Unit)? = null) {
         SettingsRule()
         PermRow("Modify System Settings", writeSettingsOk, "Lets Pet control screen brightness directly") {
             ai.antigem.ui.components.pet.PetSystemActions.openWriteSettingsPermission(context)
+        }
+        SettingsRule()
+        PermRow("Contacts Access", contactsOk, "Look up names for WhatsApp, SMS, Email & calls") {
+            runCatching {
+                context.startActivity(
+                    android.content.Intent(
+                        android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                        android.net.Uri.parse("package:${context.packageName}")
+                    ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                )
+            }
+        }
+        SettingsRule()
+        PermRow("Notification Direct Reply", notifListenerOk, "Reply to last WhatsApp / Telegram / SMS hands-free") {
+            ai.antigem.ui.components.pet.PetNotificationListener.openSettings(context)
         }
         if (open != null) {
             SettingsRule()

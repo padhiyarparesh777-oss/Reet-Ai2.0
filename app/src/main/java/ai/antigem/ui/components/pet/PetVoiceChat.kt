@@ -786,6 +786,12 @@ object PetVoiceChat {
                 replyAndSpeak(sysReply, settings)
                 return
             }
+            // Hinglish/Devanagari/English command router (WhatsApp/SMS/Telegram/Email/Call/Notification direct reply/App aliases)
+            val routeReply = PetVoiceRouter.tryHandle(ctx, userText)
+            if (routeReply != null) {
+                replyAndSpeak(routeReply, settings)
+                return
+            }
         }
         if (ctx != null && settings.voiceControl && AndroidAutomation.isServiceRunning()) {
             val quickReply = tryQuickAccessibilityCommand(ctx, userText)
