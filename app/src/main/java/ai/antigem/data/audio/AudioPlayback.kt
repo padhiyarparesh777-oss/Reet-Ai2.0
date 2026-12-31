@@ -76,7 +76,7 @@ class AudioService : Service() {
         if (Build.VERSION.SDK_INT >= 26) notifications.createNotificationChannel(
             NotificationChannel("audio-player", L.capture.playback, NotificationManager.IMPORTANCE_LOW))
         ContextCompat.registerReceiver(this, unplugged, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY), ContextCompat.RECEIVER_NOT_EXPORTED)
-        session = MediaSession(this, "AntiGem audio").apply {
+        session = MediaSession(this, "Reet2.0 audio").apply {
             setCallback(object : MediaSession.Callback() {
                 override fun onPlay() { command("play") }
                 override fun onPause() { command("pause") }

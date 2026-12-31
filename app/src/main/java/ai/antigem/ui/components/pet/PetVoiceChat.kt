@@ -54,8 +54,10 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
 import java.net.URLEncoder
@@ -77,11 +79,13 @@ object PetVoiceChat {
     private const val PREFS_NAME = "pet_voice_chat"
     private const val KEY_CHAT_ID = "chat_id"
     private const val KEY_CHAT_AGENT = "chat_agent"
+    private const val KEY_CUSTOM_TTS_KEY = "custom_tts_api_key"
     private const val REPLY_TIMEOUT_MS = 40_000L
     private const val TTS_CHUNK_CHARS = 165
 
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
+    const val VOICE_CUSTOM_OPENAI = "openai_custom"
     const val VOICE_DEVICE = "device"
 
     enum class Phase { IDLE, LISTENING, THINKING, SPEAKING }
@@ -145,6 +149,22 @@ object PetVoiceChat {
 
     fun hasMicPermission(context: Context): Boolean =
         ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+
+    /** Securely stores the optional custom OpenAI-compatible TTS API key outside petSettingsJson. */
+    fun getCustomTtsKey(context: Context): String {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        return p.getString(KEY_CUSTOM_TTS_KEY, "").orEmpty()
+    }
+
+    fun setCustomTtsKey(context: Context, key: String) {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        p.edit().putString(KEY_CUSTOM_TTS_KEY, key.trim()).apply()
+    }
+
+    /** Clears saved pet chat id so the next message starts fresh with the Reet / Tittu persona. */
+    fun resetPetChat() {
+        prefs?.edit()?.remove(KEY_CHAT_ID)?.remove(KEY_CHAT_AGENT)?.apply()
+    }
 
     fun isAccessibilityReady(): Boolean = AndroidAutomation.isServiceRunning()
 
@@ -249,13 +269,13 @@ object PetVoiceChat {
     }
 
     /** Speaks a short sample line from Settings → Pets so the user can preview voice, pitch & speed. */
-    fun testVoice(name: String, engine: String, pitch: Float, rate: Float) {
+    fun testVoice(settings: PetSettings) {
         stopAll(clearBubble = false)
         activeJob = scope.launch {
-            val line = "Hey! Main $name hoon, batao kya help karun?"
+            val line = "Hey Tittu! Main Reet hoon, batao kya help karun?"
             showBubble(line, 4500L)
             _phase.value = Phase.SPEAKING
-            speak(line, PetSettings(voiceEnabled = true, voiceEngine = engine, voicePitch = pitch, voiceRate = rate), setPhase = false)
+            speak(line, settings.copy(voiceEnabled = true), setPhase = false)
             if (_phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
         }
     }
@@ -476,11 +496,12 @@ object PetVoiceChat {
     }
 
     private fun personaHeader(name: String, allowActions: Boolean): String {
-        val base = "You are $name, a cute, warm, playful tiny floating AI pet buddy living on the user's Android screen. " +
+        val base = "Your name is Reet (also known as $name), a cute, warm, playful AI pet buddy living on the user's Android screen. " +
+            "Always warmly call the user 'Tittu'. " +
             "Reply FAST in natural sweet Hinglish (Roman Hindi + English) in ONLY 1 short cute sentence (under 20 words). " +
             "No markdown, no code blocks, no emojis overload, because your reply will be spoken out loud."
         return if (!allowActions) base else {
-            "$base If the user asks to control the screen (tap/scroll/back/home/open app/type), append ONE action tag at the very end like: " +
+            "$base If Tittu asks to control the screen (tap/scroll/back/home/open app/type), append ONE action tag at the very end like: " +
                 "[[ACTION:{\"name\":\"android_tap\",\"args\":{\"element_id\":\"e5\"}}]] or android_scroll / android_global_action / android_launch_app / android_type_text."
         }
     }
@@ -750,6 +771,11 @@ object PetVoiceChat {
         requestFocus()
         try {
             val engine = settings.voiceEngine
+            if (engine == VOICE_CUSTOM_OPENAI) {
+                val ok = speakCustomOpenAi(clean, settings)
+                if (ok) return
+                Log.w(TAG, "Custom OpenAI-compatible TTS failed; falling back to free natural TTS")
+            }
             if (engine != VOICE_DEVICE) {
                 val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
                 val ok = speakOnlineNatural(clean, lang, settings.voicePitch, settings.voiceRate)
@@ -761,6 +787,38 @@ object PetVoiceChat {
             abandonFocus()
             if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
         }
+    }
+
+    private suspend fun speakCustomOpenAi(text: String, settings: PetSettings): Boolean {
+        val ctx = app ?: return false
+        val baseUrl = settings.customTtsUrl.trim().trimEnd('/')
+        if (baseUrl.isBlank()) return false
+        val endpoint = if (baseUrl.endsWith("/audio/speech")) baseUrl else "$baseUrl/audio/speech"
+        val apiKey = getCustomTtsKey(ctx)
+        val mp3 = withContext(Dispatchers.IO) {
+            runCatching {
+                val payload = JSONObject().apply {
+                    put("model", settings.customTtsModel.ifBlank { "tts-1" })
+                    put("input", text)
+                    put("voice", settings.customTtsVoice.ifBlank { "nova" })
+                    put("speed", settings.voiceRate.coerceIn(0.5f, 2.0f).toDouble())
+                    put("response_format", "mp3")
+                }.toString()
+                val reqBuilder = Request.Builder()
+                    .url(endpoint)
+                    .post(payload.toRequestBody("application/json; charset=utf-8".toMediaType()))
+                if (apiKey.isNotBlank()) reqBuilder.header("Authorization", "Bearer $apiKey")
+                httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                    if (!resp.isSuccessful) {
+                        Log.w(TAG, "Custom TTS HTTP ${resp.code}")
+                        return@runCatching null
+                    }
+                    val bytes = resp.body?.bytes() ?: return@runCatching null
+                    if (bytes.size < 256) null else bytes
+                }
+            }.onFailure { Log.w(TAG, "Custom TTS failed: ${it.message}") }.getOrNull()
+        } ?: return false
+        return playMp3Bytes(ctx, mp3, settings.voicePitch, 1.0f)
     }
 
     private suspend fun speakOnlineNatural(text: String, lang: String, pitch: Float, rate: Float): Boolean {

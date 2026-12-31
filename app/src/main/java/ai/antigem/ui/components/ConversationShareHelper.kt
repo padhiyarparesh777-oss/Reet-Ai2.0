@@ -78,7 +78,7 @@ object ConversationShareHelper {
                 Pair(content.toByteArray(Charsets.UTF_8), fn)
             }
 
-            // 1. Auto-save to Downloads/AntiGem/Exports
+            // 1. Auto-save to Downloads/Reet2.0/Exports
             val savedFileName = saveToDownloadsExports(context, fileName, bytes)
 
             // 2. Save a copy to cache for sharing via FileProvider
@@ -121,8 +121,8 @@ object ConversationShareHelper {
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "application/octet-stream"
                 putExtra(Intent.EXTRA_STREAM, uri)
-                putExtra(Intent.EXTRA_SUBJECT, "$title (AntiGem Trajectory)")
-                putExtra(Intent.EXTRA_TEXT, "AntiGem Chat Trajectory: $title")
+                putExtra(Intent.EXTRA_SUBJECT, "$title (Reet2.0 Trajectory)")
+                putExtra(Intent.EXTRA_TEXT, "Reet2.0 Chat Trajectory: $title")
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -142,7 +142,7 @@ object ConversationShareHelper {
                 val contentValues = ContentValues().apply {
                     put(MediaStore.MediaColumns.DISPLAY_NAME, fileName)
                     put(MediaStore.MediaColumns.MIME_TYPE, "application/octet-stream")
-                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/AntiGem/Exports")
+                    put(MediaStore.MediaColumns.RELATIVE_PATH, "${Environment.DIRECTORY_DOWNLOADS}/Reet2.0/Exports")
                     put(MediaStore.MediaColumns.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
@@ -164,7 +164,7 @@ object ConversationShareHelper {
                 targetFile.writeBytes(bytes)
             }
         } catch (e: Exception) {
-            Log.e(TAG, "Failed saving to Downloads/AntiGem/Exports: ${e.message}", e)
+            Log.e(TAG, "Failed saving to Downloads/Reet2.0/Exports: ${e.message}", e)
         }
         return fileName
     }

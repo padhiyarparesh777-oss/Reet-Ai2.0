@@ -385,11 +385,11 @@ object LocalEnvironmentManager {
                 |    done
                 |fi
                 |if [ -z "${'$'}TARGET" ]; then
-                |    echo "Claude Code is not installed. Install it in AntiGem: Settings > Claude Code > Account & CLI." >&2
+                |    echo "Claude Code is not installed. Install it in Reet2.0: Settings > Claude Code > Account & CLI." >&2
                 |    exit 127
                 |fi
                 |if [ ! -x "${'$'}LOADER" ]; then
-                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen AntiGem to restore it." >&2
+                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen Reet2.0 to restore it." >&2
                 |    exit 127
                 |fi
                 |# termux-exec is a bionic library: it must not be preloaded into the glibc process
@@ -468,11 +468,11 @@ object LocalEnvironmentManager {
                 |GLIBC_LIB="$prefix/glibc/lib"
                 |LOADER="${'$'}GLIBC_LIB/$GLIBC_LOADER"
                 |if [ ! -f "${'$'}TARGET" ]; then
-                |    echo "OpenCode is not installed. Install it in AntiGem: Settings > OpenCode." >&2
+                |    echo "OpenCode is not installed. Install it in Reet2.0: Settings > OpenCode." >&2
                 |    exit 127
                 |fi
                 |if [ ! -x "${'$'}LOADER" ]; then
-                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen AntiGem to restore it." >&2
+                |    echo "The glibc runtime is missing (${'$'}LOADER). Reopen Reet2.0 to restore it." >&2
                 |    exit 127
                 |fi
                 |# termux-exec is a bionic library: it must not be preloaded into the glibc process
@@ -521,7 +521,7 @@ object LocalEnvironmentManager {
     const val PREF_TERMUX_API_PROVIDER = "termux_api_provider"
     /** The termux-* commands are handled by AntiGem itself (the default). */
     const val TERMUX_API_PROVIDER_BUILTIN = "builtin"
-    /** The termux-* commands all go to AntiGem's Termux:API app ([termuxApiAppPackage]). */
+    /** The termux-* commands all go to Reet2.0's Termux:API app ([termuxApiAppPackage]). */
     const val TERMUX_API_PROVIDER_EXTERNAL = "external"
     private const val PREF_TERMUX_API_PACKAGE_INSTALLED = "termux_api_package_auto_installed"
     private const val PREF_RIPGREP_PACKAGE_INSTALLED = "ripgrep_package_auto_installed"
@@ -546,7 +546,7 @@ object LocalEnvironmentManager {
         }
     }
 
-    /** AntiGem's Termux:API companion app: this app's package name + ".api", sharing its UID (sharedUserId). */
+    /** Reet2.0's Termux:API companion app: this app's package name + ".api", sharing its UID (sharedUserId). */
     fun termuxApiAppPackage(context: Context): String = "${context.packageName}.api"
 
     fun isTermuxApiAppInstalled(context: Context): Boolean = try {
@@ -645,7 +645,7 @@ object LocalEnvironmentManager {
 
     /**
      * The dispatcher (see [ensureTermuxApiDispatcher]): every call goes to the one handler of the chosen mode.
-     * [external]: AntiGem's Termux:API app ([appInstalled]: whether it is installed now); else AntiGem's receiver.
+     * [external]: Reet2.0's Termux:API app ([appInstalled]: whether it is installed now); else AntiGem's receiver.
      */
     internal fun termuxApiDispatcherScript(pkg: String, external: Boolean, appInstalled: Boolean): String {
         val prefix = "/data/data/$pkg/files/usr"
@@ -655,16 +655,16 @@ object LocalEnvironmentManager {
         val header = """
             |#!$prefix/bin/bash
             |# Written by AntiGem (edits are overwritten). The termux-* commands (termux-api package) run this with an API
-            |# method. $settings chooses who handles them: AntiGem itself (built-in) or AntiGem's Termux:API app.
+            |# method. $settings chooses who handles them: AntiGem itself (built-in) or Reet2.0's Termux:API app.
             |""".trimMargin()
         if (external) {
             val route = if (appInstalled) """
-                |# Mode: AntiGem's Termux:API app ($apiApp). Every call goes to it, through the termux-api package's own
+                |# Mode: Reet2.0's Termux:API app ($apiApp). Every call goes to it, through the termux-api package's own
                 |# binary (termux-api.distrib: moved there with dpkg-divert, so it and this file never overwrite each other).
                 |exec '$prefix/libexec/termux-api.distrib' "${'$'}@"
                 |""" else """
-                |# Mode: AntiGem's Termux:API app, which isn't installed (the app checks when it writes this file).
-                |echo "termux-api: AntiGem's Termux:API app ($apiApp) isn't installed. Install it, or choose Built-in in $settings." >&2
+                |# Mode: Reet2.0's Termux:API app, which isn't installed (the app checks when it writes this file).
+                |echo "termux-api: Reet2.0's Termux:API app ($apiApp) isn't installed. Install it, or choose Built-in in $settings." >&2
                 |exit 1
                 |"""
             return header + "\n" + route.trimMargin() + "\n"
@@ -675,7 +675,7 @@ object LocalEnvironmentManager {
             |case "${'$'}METHOD" in
             |    $builtin) ;;
             |    *)
-            |        echo "termux-api: ${'$'}METHOD isn't built into AntiGem. Install AntiGem's Termux:API app and choose it in $settings." >&2
+            |        echo "termux-api: ${'$'}METHOD isn't built into Reet2.0. Install Reet2.0's Termux:API app and choose it in $settings." >&2
             |        exit 1
             |        ;;
             |esac
@@ -1554,7 +1554,7 @@ object LocalEnvironmentManager {
         // Coming from the chroot: its bridge outlives the app, so it is stopped (and its terminals closed) first
         val wasChroot = authPreferences.isChrootModeSync()
         if (wasChroot) {
-            log("Stopping the Ubuntu chroot's bridge: the agents move to AntiGem's built-in environment…")
+            log("Stopping the Ubuntu chroot's bridge: the agents move to Reet2.0's built-in environment…")
             runCatching { LocalServerManager.stopServerCompletely() }
             runCatching { ai.antigem.data.local.chroot.ChrootManager.stopBridge(appContext) }
             runCatching { LocalTerminalManager.closeAll() }

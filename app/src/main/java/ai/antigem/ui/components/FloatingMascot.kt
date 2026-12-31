@@ -235,8 +235,37 @@ private fun FloatingPet(
                                         onOpenSettings = onOpenSettings
                                     )
                                 },
-                                onDoubleTap = { sim.onDoubleTap() },
-                                onLongPress = { sim.onLongPress() }
+                                onDoubleTap = {
+                                    if (settings.outsideDoubleTap == PetSettings.TAP_FLOAT) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(context, ai.antigem.ui.bubble.FloatingChatActivity::class.java).apply {
+                                                    addFlags(
+                                                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                            android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        sim.onDoubleTap()
+                                    }
+                                },
+                                onLongPress = {
+                                    if (settings.longPressOpenApp) {
+                                        runCatching {
+                                            context.startActivity(
+                                                android.content.Intent(context, ai.antigem.MainActivity::class.java).apply {
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                                }
+                                            )
+                                        }
+                                    } else {
+                                        sim.onLongPress()
+                                    }
+                                }
                             )
                         }
                         .pointerInput(sim) {

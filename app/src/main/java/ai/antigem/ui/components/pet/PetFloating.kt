@@ -437,7 +437,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         } else if (Build.VERSION.SDK_INT >= 28) {
             layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
         }
-        title = "AntiGem pet"
+        title = "Reet2.0 pet"
     }
 
     /** [root] with the owners Compose needs, holding a ComposeView with [content]. */
@@ -960,7 +960,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         private val longPress = Runnable {
             longFired = true
             secondTap = false
-            sim.onLongPress(GLANCE_S)
+            if (ses.settings.longPressOpenApp) {
+                if (sim.tuning.haptics) {
+                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                }
+                hopThenOpen(sim, float = false)
+            } else {
+                sim.onLongPress(GLANCE_S)
+            }
         }
         private val singleTap = Runnable {
             tapPending = false
@@ -1040,17 +1047,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         longFired -> Unit
                         secondTap -> {
                             secondTap = false
-                            if (doubleTap == PetSettings.TAP_NOTHING) {
-                                sim.onDoubleTap() // its spin, as always
-                            } else {
-                                // one short pulse, unlike a tap's tick, the moment the double-tap is recognized
-                                // (Android's touch feedback setting applies, and the pet's Haptics switch)
-                                if (sim.tuning.haptics) {
-                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
-                                }
-                                if (doubleTap == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
-                                else hopThenOpen(sim, float = doubleTap == PetSettings.TAP_FLOAT)
+                            val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
+                            if (sim.tuning.haptics) {
+                                performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                             }
+                            if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
+                            else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
                         }
                         else -> {
                             tapPending = true

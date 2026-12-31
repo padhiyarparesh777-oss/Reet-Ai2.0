@@ -28,17 +28,25 @@ data class PetSettings(
     val moveFps: Int = 0,
     val outside: Boolean = true,
     val outsideWhen: Int = OUTSIDE_ALWAYS,
-    val outsideDoubleTap: Int = TAP_NOTHING,
-    /** Cute spoken replies from the pet (uses dedicated TTS with higher pitch). */
+    val outsideDoubleTap: Int = TAP_FLOAT,
+    /** Long-press opens the full Reet2.0 app (off = shows the classic pet menu). */
+    val longPressOpenApp: Boolean = true,
+    /** Cute spoken replies from the pet (uses secondary/free TTS engine; Antigravity live call stays untouched). */
     val voiceEnabled: Boolean = true,
     /** Voice pitch (0.8..1.8; default 1.32 gives a cute playful voice). */
     val voicePitch: Float = 1.32f,
     /** Voice speed (0.7..1.6). */
     val voiceRate: Float = 1.08f,
     /** Single-tap action on the pet (both inside the app and floating outside). */
-    val tapAction: Int = TAP_ACTION_LIVE_CALL,
-    /** Voice engine: "hi" (Free Natural Hindi/Hinglish), "en-IN" (Indian English), or "device" (Offline TTS). */
+    val tapAction: Int = TAP_ACTION_VOICE_CHAT,
+    /** Secondary TTS engine: "hi", "en-IN", "openai_custom", or "device". */
     val voiceEngine: String = PetVoiceChat.VOICE_HINDI,
+    /** Custom OpenAI-compatible TTS base URL (e.g. https://api.openai.com/v1). */
+    val customTtsUrl: String = "",
+    /** Custom OpenAI-compatible TTS model (e.g. tts-1 or gpt-4o-mini-tts). */
+    val customTtsModel: String = "tts-1",
+    /** Custom OpenAI-compatible TTS voice name (e.g. nova, alloy, shimmer). */
+    val customTtsVoice: String = "nova",
     /** Allow pet to see, tap, scroll & open apps using Android Accessibility Service. */
     val voiceControl: Boolean = true,
     /** Single-tap on the floating pet outside the app starts mic listening & replies with AI voice. */
@@ -106,10 +114,14 @@ data class PetSettings(
         put("outside", outside)
         put("outsideWhen", outsideWhen)
         put("outsideTap", outsideDoubleTap)
+        put("longOpenApp", longPressOpenApp)
         put("voiceOn", voiceEnabled)
         put("voicePitch", voicePitch.toDouble())
         put("voiceRate", voiceRate.toDouble())
         put("voiceEngine", voiceEngine)
+        put("customTtsUrl", customTtsUrl)
+        put("customTtsModel", customTtsModel)
+        put("customTtsVoice", customTtsVoice)
         put("voiceControl", voiceControl)
         put("voiceTap", voiceTapTalk)
         put("tapAction", tapAction)
@@ -210,18 +222,22 @@ data class PetSettings(
                     moveFps = o.optInt("moveFps", 0).coerceIn(0, 120),
                     outside = o.optBoolean("outside", true),
                     outsideWhen = o.optInt("outsideWhen", OUTSIDE_ALWAYS).coerceIn(OUTSIDE_ALWAYS, OUTSIDE_WORKING),
-                    // Never turn an unknown or malformed action into a microphone shortcut.
+                    // Default double-tap opens the mini floating window.
                     outsideDoubleTap = (o.opt("outsideTap") as? Int)
-                        ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_NOTHING,
+                        ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_FLOAT,
+                    longPressOpenApp = o.optBoolean("longOpenApp", true),
                     voiceEnabled = o.optBoolean("voiceOn", true),
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
                     voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),
                     voiceEngine = o.optString("voiceEngine", PetVoiceChat.VOICE_HINDI).takeIf {
-                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_DEVICE)
+                        it in setOf(PetVoiceChat.VOICE_HINDI, PetVoiceChat.VOICE_EN_IN, PetVoiceChat.VOICE_CUSTOM_OPENAI, PetVoiceChat.VOICE_DEVICE)
                     } ?: PetVoiceChat.VOICE_HINDI,
+                    customTtsUrl = o.optString("customTtsUrl", "").take(200),
+                    customTtsModel = o.optString("customTtsModel", "tts-1").ifBlank { "tts-1" }.take(64),
+                    customTtsVoice = o.optString("customTtsVoice", "nova").ifBlank { "nova" }.take(64),
                     voiceControl = o.optBoolean("voiceControl", true),
                     voiceTapTalk = o.optBoolean("voiceTap", true),
-                    tapAction = o.optInt("tapAction", TAP_ACTION_LIVE_CALL).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
+                    tapAction = o.optInt("tapAction", TAP_ACTION_VOICE_CHAT).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
                     looks = looks,
                     packId = packId,
                     packLooks = packLooks,

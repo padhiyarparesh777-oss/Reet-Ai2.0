@@ -312,14 +312,21 @@ internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SettingsRule()
+        SettingsSwitch(
+            "Long-press opens Reet2.0 app",
+            s.longPressOpenApp,
+            { v -> update { it.copy(longPressOpenApp = v) } },
+            hint = "ON: Single-tap = Mic ON/OFF • Double-tap = Mini Window • Long-press = Open Reet2.0"
+        )
+        SettingsRule()
         Text(
-            "Live Call Voice",
+            "Live Call Voice (Default Antigravity — untouched)",
             Modifier.padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
             style = MaterialTheme.typography.titleSmall,
             fontWeight = FontWeight.SemiBold
         )
         Text(
-            "Tap a voice to preview and select it for your 1-tap pet call.",
+            "Tap a voice to preview and select it. Reet will call you Tittu on calls.",
             Modifier.padding(horizontal = 16.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -478,13 +485,17 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
     }
     var pitch by remember(s.voicePitch) { mutableFloatStateOf(s.voicePitch) }
     var rate by remember(s.voiceRate) { mutableFloatStateOf(s.voiceRate) }
+    var customUrl by remember(s.customTtsUrl) { mutableStateOf(s.customTtsUrl) }
+    var customModel by remember(s.customTtsModel) { mutableStateOf(s.customTtsModel) }
+    var customVoice by remember(s.customTtsVoice) { mutableStateOf(s.customTtsVoice) }
+    var customKey by remember { mutableStateOf(ai.antigem.ui.components.pet.PetVoiceChat.getCustomTtsKey(context)) }
     SettingsCardRow {
-        SettingsGroupLabel("Cute Voice, Screen Control & Live Call")
+        SettingsGroupLabel("Secondary / Custom TTS Engine (Pet Voice)")
         SettingsSwitch(
             "Natural Voice Replies",
             s.voiceEnabled,
             { v -> update { it.copy(voiceEnabled = v) } },
-            hint = "Free natural Hindi/Hinglish voice (no key needed) with offline backup"
+            hint = "Used for Pet voice chat only — Antigravity Live Call default voices are untouched"
         )
         SettingsRule()
         SettingsChoice(
@@ -493,15 +504,53 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
             listOf(
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_HINDI to "Hindi / Hinglish (Free Natural)",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_EN_IN to "English India (Free Natural)",
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI to "Custom OpenAI-Compatible TTS",
                 ai.antigem.ui.components.pet.PetVoiceChat.VOICE_DEVICE to "Offline Device TTS"
             )
         ) { v -> update { it.copy(voiceEngine = v) } }
+        if (s.voiceEngine == ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI) {
+            Column(
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = customUrl,
+                    onValueChange = { customUrl = it; update { st -> st.copy(customTtsUrl = it) } },
+                    label = { Text("Base URL (e.g. https://api.openai.com/v1)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = customKey,
+                    onValueChange = { customKey = it; ai.antigem.ui.components.pet.PetVoiceChat.setCustomTtsKey(context, it) },
+                    label = { Text("API Key (stored locally)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = customModel,
+                        onValueChange = { customModel = it; update { st -> st.copy(customTtsModel = it) } },
+                        label = { Text("Model (tts-1)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = customVoice,
+                        onValueChange = { customVoice = it; update { st -> st.copy(customTtsVoice = it) } },
+                        label = { Text("Voice (nova)") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+        }
         SettingsRule()
         SettingsSwitch(
             "Tap floating pet to talk",
             s.voiceTapTalk,
             { v -> update { it.copy(voiceTapTalk = v) } },
-            hint = "Single-tap starts mic (long-press → Ask to type, Call for Live Call)"
+            hint = "Single-tap = Mic ON/OFF • Double-tap = Mini Window • Long-press = Open Reet2.0"
         )
         if (!micAllowed && s.voiceTapTalk) {
             Text(
@@ -569,7 +618,15 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
             TextButton(
                 onClick = {
                     ai.antigem.ui.components.pet.PetVoiceChat.init(context)
-                    ai.antigem.ui.components.pet.PetVoiceChat.testVoice(s.displayName(), s.voiceEngine, pitch, rate)
+                    ai.antigem.ui.components.pet.PetVoiceChat.testVoice(
+                        s.copy(
+                            voicePitch = pitch,
+                            voiceRate = rate,
+                            customTtsUrl = customUrl,
+                            customTtsModel = customModel,
+                            customTtsVoice = customVoice
+                        )
+                    )
                 }
             ) { Text("Test Voice") }
             TextButton(

@@ -38,7 +38,7 @@ import java.util.UUID
 class JarvisService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var job: Job? = null
-    private val wakeLock = ai.antigem.data.power.CpuLock("AntiGem:jarvis")
+    private val wakeLock = ai.antigem.data.power.CpuLock("Reet2.0:jarvis")
     private var session: MediaSession? = null
     private var clicks = 0
     private var clickJob: Job? = null
