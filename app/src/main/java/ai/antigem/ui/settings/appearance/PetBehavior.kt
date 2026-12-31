@@ -1446,7 +1446,7 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
             "Announce Task Done (Text + S3 Pro TTS)",
             s.autoAnnounceDone,
             { v -> update { it.copy(autoAnnounceDone = v) } },
-            hint = "Shows the reply text bubble and speaks it using your Pet TTS engine (Fish Audio S3 Pro / Read Aloud)"
+            hint = "Shows the reply text bubble, speaks it with S3 Pro / Pet TTS, then auto-hides the text in 12s"
         )
         SettingsRule()
         Text(

@@ -94,6 +94,7 @@ object PetVoiceChat {
     private const val KEY_CUSTOM_AI_KEY = "custom_ai_api_key"
     private const val REPLY_TIMEOUT_MS = 40_000L
     private const val TTS_CHUNK_CHARS = 165
+    private const val REPORT_HIDE_MS = 12_000L
     private const val MAX_CUSTOM_HISTORY = 16
     private const val AUTO_SWITCH_COOLDOWN_MS = 90_000L
 
@@ -402,15 +403,18 @@ object PetVoiceChat {
         }
     }
 
-    /** Shows a proactive greeting/message on the pet bubble and optionally speaks it aloud. */
-    fun showExternalMessage(msg: String, speakIt: Boolean, settings: PetSettings, bubbleMs: Long = 6000L) {
+    /** Shows a report/message on the pet bubble, optionally speaks it aloud, then auto-hides after [bubbleMs] (12s). */
+    fun showExternalMessage(msg: String, speakIt: Boolean, settings: PetSettings, bubbleMs: Long = REPORT_HIDE_MS) {
         scope.launch {
             if (speakIt) {
                 _phase.value = Phase.SPEAKING
                 showBubble(msg)
-                speak(msg, settings.copy(voiceEnabled = true), setPhase = false)
-                _phase.value = Phase.IDLE
-                showBubble(msg, bubbleMs)
+                try {
+                    speak(msg, settings.copy(voiceEnabled = true), setPhase = false)
+                } finally {
+                    _phase.value = Phase.IDLE
+                    showBubble(msg, bubbleMs)
+                }
             } else {
                 showBubble(msg, bubbleMs)
             }
@@ -566,7 +570,7 @@ object PetVoiceChat {
                 if (settings.autoAuditOnFinish) {
                     PetChatAuditor.auditSingle(ctx, vmRef, conv, settings) { finding ->
                         val alert = "Tittu! $label mein issue mila (${finding.severity.name}). Approve karke fix bhej do!"
-                        showExternalMessage(alert, speakIt = false, settings = settings)
+                        showExternalMessage(alert, speakIt = false, settings = settings, bubbleMs = REPORT_HIDE_MS)
                     }
                 }
                 if (settings.autoAnnounceDone) {
@@ -587,7 +591,7 @@ object PetVoiceChat {
                         msg = msg,
                         speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall,
                         settings = settings,
-                        bubbleMs = 10_000L
+                        bubbleMs = REPORT_HIDE_MS
                     )
                 }
             }
@@ -1027,12 +1031,15 @@ object PetVoiceChat {
         if (settings.voiceEnabled) {
             _phase.value = Phase.SPEAKING
             showBubble(bubbleDisplay)
-            speak(bubbleDisplay, settings, setPhase = false)
-            _phase.value = Phase.IDLE
-            showBubble(bubbleDisplay, 4200L)
+            try {
+                speak(bubbleDisplay, settings, setPhase = false)
+            } finally {
+                _phase.value = Phase.IDLE
+                showBubble(bubbleDisplay, REPORT_HIDE_MS)
+            }
         } else {
             _phase.value = Phase.IDLE
-            showBubble(bubbleDisplay, 5500L)
+            showBubble(bubbleDisplay, REPORT_HIDE_MS)
         }
     }
 
