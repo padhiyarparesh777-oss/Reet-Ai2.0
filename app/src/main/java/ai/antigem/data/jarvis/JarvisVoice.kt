@@ -167,7 +167,7 @@ object JarvisVoice {
                 try {
                     val bytes = SpeechApi.synthesize(profiles, profile, chunk,
                         JarvisPreferences.ttsRate.value, JarvisPreferences.ttsPitch.value)
-                    playSpeechAudio(bytes, usage = AudioAttributes.USAGE_ASSISTANT)
+                    playSpeechAudio(bytes, usage = AudioAttributes.USAGE_MEDIA)
                     continue
                 } catch (e: kotlinx.coroutines.CancellationException) {
                     throw e
@@ -208,13 +208,24 @@ object JarvisVoice {
                 tts = TextToSpeech(app) { status -> d.complete(status == TextToSpeech.SUCCESS) }
             }
         }
-        val ok = ready.await()
+        val ok = withTimeoutOrNull(6_000L) { ready.await() } ?: false
         val engine = tts
         if (!ok || engine == null) {
             _lastError.value = L.jarvis.voice.theDevicesTextToSpeechIs
+            runCatching { engine?.shutdown() }
             ttsReady = null
             tts = null
             return null
+        }
+        withContext(Dispatchers.Main) {
+            runCatching {
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            }
         }
         engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
             override fun onStart(utteranceId: String?) {}
@@ -234,9 +245,18 @@ object JarvisVoice {
     private suspend fun speakAndroid(text: String) {
         val engine = ensureTts() ?: return
         val device = JarvisPreferences.voices.load(VoiceProvider.DEVICE)
-        withContext(Dispatchers.IO) {
-            engine.setSpeechRate(JarvisPreferences.ttsRate.value.coerceIn(0.4f, 2.5f))
-            engine.applyVoice(device, JarvisPreferences.ttsPitch.value.coerceIn(0.4f, 2f))
+        withContext(Dispatchers.Main) {
+            runCatching {
+                engine.setSpeechRate(JarvisPreferences.ttsRate.value.coerceIn(0.4f, 2.5f))
+                engine.applyVoice(device, JarvisPreferences.ttsPitch.value.coerceIn(0.4f, 2f))
+                if (device.voice.isBlank()) {
+                    val hi = java.util.Locale.forLanguageTag("hi-IN")
+                    val r = engine.setLanguage(hi)
+                    if (r == TextToSpeech.LANG_MISSING_DATA || r == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.setLanguage(java.util.Locale.forLanguageTag("en-IN"))
+                    }
+                }
+            }
         }
         val id = "jarvis-" + System.nanoTime()
         val done = CompletableDeferred<Unit>()
@@ -277,7 +297,7 @@ object JarvisVoice {
             val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(
                     AudioAttributes.Builder()
-                        .setUsage(AudioAttributes.USAGE_ASSISTANT)
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
                         .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                         .build()
                 )

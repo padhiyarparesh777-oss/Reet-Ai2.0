@@ -139,6 +139,15 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                 }
             }
         }
+        part("permissions", "card") {
+            PetPermissionsCard(open)
+        }
+        part("jarvis_hub", "card") {
+            PetUnifiedJarvisCard(open)
+        }
+        part("quick_actions", "card") {
+            PetQuickCommandsCard(s)
+        }
         part("pets", "links") {
             with(ai.antigem.ui.settings.home.SettingsHomeIcons) {
                 ai.antigem.ui.settings.home.DirectoryLinks(MY_PETS to Paw, PET_ADD to Add, PET_STORE to Store, open = open)
@@ -149,9 +158,6 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                 ai.antigem.ui.settings.home.DirectoryLinks(PET_BEHAVIOR to Appearance, PET_OUTSIDE to Connections,
                     PET_POWER to Power, open = open)
             }
-        }
-        part("jarvis_hub", "card") {
-            PetUnifiedJarvisCard(open)
         }
         part("pet_ai_backend", "card") {
             PetAiBackendCard(s, prefs::update)
@@ -173,9 +179,6 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
         }
         part("live_call", "card") {
             PetLiveCallCard(s, prefs::update)
-        }
-        part("permissions", "card") {
-            PetPermissionsCard()
         }
         part("jarvis_accounts", "card") {
             PetAccountsAndJarvisCard(s, prefs::update)

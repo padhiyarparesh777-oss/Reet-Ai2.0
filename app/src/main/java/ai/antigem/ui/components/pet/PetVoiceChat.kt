@@ -11,6 +11,8 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.media.MediaPlayer
 import android.os.Build
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
 import android.util.Log
 import androidx.core.content.ContextCompat
 import ai.antigem.data.agent.ChatCompletionMonitor
@@ -31,6 +33,7 @@ import ai.antigem.data.jarvis.JarvisController
 import ai.antigem.data.jarvis.JarvisLauncher
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisText
+import ai.antigem.data.jarvis.JarvisVoice
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.preferences.AuthPreferences
 import ai.antigem.data.remote.AgyAccounts
@@ -94,6 +97,8 @@ object PetVoiceChat {
     const val VOICE_HINDI = "hi"
     const val VOICE_EN_IN = "en-IN"
     const val VOICE_CUSTOM_OPENAI = "openai_custom"
+    const val VOICE_JARVIS = "jarvis"
+    const val VOICE_DEVICE = "device"
 
     const val AI_AUTO = "auto"
     const val AI_AGY = "agy"
@@ -130,6 +135,7 @@ object PetVoiceChat {
     @Volatile private var wakeMaleMode = false
     private var completionsWatching = false
     private var liveCallWatching = false
+    private var jarvisBridging = false
     private var quotaWatchJob: Job? = null
     private val triedExhaustedEmails = mutableSetOf<String>()
     private var notifiedAllExhausted = false
@@ -143,13 +149,16 @@ object PetVoiceChat {
     // Free natural TTS HTTP client + active MediaPlayer (guaranteed USAGE_MEDIA loudness!)
     private val httpClient by lazy {
         OkHttpClient.Builder()
-            .connectTimeout(8, TimeUnit.SECONDS)
-            .readTimeout(12, TimeUnit.SECONDS)
+            .connectTimeout(4, TimeUnit.SECONDS)
+            .readTimeout(6, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }
     @Volatile private var activePlayer: MediaPlayer? = null
     private var tempAudioFile: File? = null
+    private var tts: TextToSpeech? = null
+    private var ttsReady: CompletableDeferred<Boolean>? = null
+    private val ttsWaiters = HashMap<String, CompletableDeferred<Unit>>()
     private var focusRequest: AudioFocusRequest? = null
 
     // Dedicated silent backends for the pet's own conversation (never hijacks visible chat screen)
@@ -183,8 +192,121 @@ object PetVoiceChat {
             startLiveCallCommandWatcher(app!!)
             PetLiveScreenShare.observeLiveCall(app!!)
         }
+        if (!jarvisBridging) {
+            jarvisBridging = true
+            startJarvisBridge(app!!)
+        }
         if (vm != null) {
             startQuotaAutoSwitchWatcher(app!!, vm)
+        }
+    }
+
+    /**
+     * Ensures Jarvis has a valid enabled agent selected and never spawns a separate floating orb.
+     * Returns the resolved AgentKind, or null if no non-LOCAL agent is enabled.
+     */
+    fun ensureJarvisAgent(context: Context): AgentKind? {
+        JarvisPreferences.init(context.applicationContext)
+        JarvisPreferences.floating.set(false)
+        val vm = vmRef
+        val enabled = vm?.enabledAgents?.value.orEmpty().filter { it != AgentKind.LOCAL }
+        val current = JarvisPreferences.agentKind
+        if (current != null && current != AgentKind.LOCAL && (enabled.isEmpty() || current in enabled)) {
+            return current
+        }
+        val preferred = vm?.newChatAgent?.value?.takeIf { it != AgentKind.LOCAL && it in enabled }
+            ?: enabled.firstOrNull()
+        if (preferred != null) {
+            JarvisPreferences.agent.set(preferred.name)
+            JarvisPreferences.modelId.set("")
+            Log.i(TAG, "Auto-selected Jarvis agent: ${preferred.name}")
+        }
+        return preferred
+    }
+
+    /** Sends a quick health-check prompt through the unified Pet→Jarvis pipeline. */
+    fun testJarvis(context: Context, onResult: (String) -> Unit) {
+        val ctx = context.applicationContext
+        init(ctx)
+        if (!JarvisController.isAttached) {
+            onResult("Jarvis controller abhi attach nahi hua — app restart karke try karo.")
+            return
+        }
+        val agent = ensureJarvisAgent(ctx)
+        if (agent == null) {
+            onResult("Pehle Settings → Agents mein koi ek agent (Antigravity/Claude/OpenCode/Codex/DSH) enable karo.")
+            return
+        }
+        JarvisPreferences.floating.set(false)
+        if (!JarvisPreferences.enabled.value) JarvisController.setEnabled(true)
+        if (!JarvisPreferences.voiceAssistant.value) JarvisController.setVoiceAssistant(true)
+        JarvisVoice.init(ctx)
+        showBubble("Jarvis test kar raha hoon (${agent.name})... ✨", 4500L)
+        runCatching {
+            JarvisController.submitText("Say hi to Tittu in one short Hinglish sentence confirming Jarvis is working inside the Pet.")
+        }.onSuccess {
+            onResult("Ping bhej diya ($agent) — bubble aur voice dekho!")
+        }.onFailure { err ->
+            onResult("Jarvis test fail: ${err.message ?: "unknown"}")
+        }
+    }
+
+    /**
+     * Bridges JarvisController's full state directly into the Pet so there is NO separate Jarvis orbit:
+     * the Pet animates, shows live transcript, tool steps, replies, and warnings/errors itself.
+     */
+    private fun startJarvisBridge(ctx: Context) {
+        scope.launch {
+            JarvisController.phase.collect { jp ->
+                if (!JarvisPreferences.enabled.value) return@collect
+                if (activeJob?.isActive == true) return@collect
+                val mapped = when (jp) {
+                    JarvisController.Phase.LISTENING -> Phase.LISTENING
+                    JarvisController.Phase.THINKING -> Phase.THINKING
+                    JarvisController.Phase.SPEAKING -> Phase.SPEAKING
+                    JarvisController.Phase.IDLE, JarvisController.Phase.OFF -> Phase.IDLE
+                }
+                if (_phase.value != mapped) _phase.value = mapped
+                if (jp == JarvisController.Phase.LISTENING && _bubbleText.value.isBlank()) {
+                    showBubble("Jarvis sun raha hoon... 🎧")
+                }
+            }
+        }
+        scope.launch {
+            JarvisController.heard.collect { text ->
+                if (JarvisPreferences.enabled.value &&
+                    JarvisController.phase.value == JarvisController.Phase.LISTENING &&
+                    text.isNotBlank()
+                ) {
+                    _bubbleText.value = "🎧 $text"
+                }
+            }
+        }
+        scope.launch {
+            JarvisController.steps.collect { steps ->
+                val last = steps.lastOrNull() ?: return@collect
+                if (JarvisPreferences.enabled.value &&
+                    JarvisController.phase.value == JarvisController.Phase.THINKING &&
+                    activeJob?.isActive != true
+                ) {
+                    showBubble("⚙️ ${last.text}")
+                }
+            }
+        }
+        scope.launch {
+            JarvisController.said.collect { text ->
+                val clean = text.trim()
+                if (clean.isNotEmpty() && JarvisPreferences.enabled.value) {
+                    showBubble(clean.take(220), 6500L)
+                }
+            }
+        }
+        scope.launch {
+            JarvisController.notice.collect { notice ->
+                if (notice != null && JarvisPreferences.enabled.value) {
+                    showBubble("⚠️ ${notice.text}", 7000L)
+                }
+            }
         }
     }
 
@@ -566,6 +688,7 @@ object PetVoiceChat {
         activeJob = null
         runCatching { transcriber?.stopTranscriptionSession() }
         transcriber = null
+        runCatching { JarvisVoice.stop() }
         stopPlayback()
         _phase.value = Phase.IDLE
         if (clearBubble) {
@@ -584,6 +707,7 @@ object PetVoiceChat {
         activePlayer = null
         runCatching { tempAudioFile?.delete() }
         tempAudioFile = null
+        runCatching { tts?.stop() }
         abandonFocus()
     }
 
@@ -654,6 +778,15 @@ object PetVoiceChat {
             replyAndSpeak(PetChatAuditor.compactVoiceSummary(), settings)
             return
         }
+        // System-level Android controls (real Clock alarm/timer, torch, volume, brightness, Wi-Fi/BT panels, dialer)
+        // Work directly through the Pet even without Accessibility permission!
+        if (ctx != null) {
+            val sysReply = PetSystemActions.tryHandle(ctx, userText)
+            if (sysReply != null) {
+                replyAndSpeak(sysReply, settings)
+                return
+            }
+        }
         if (ctx != null && settings.voiceControl && AndroidAutomation.isServiceRunning()) {
             val quickReply = tryQuickAccessibilityCommand(ctx, userText)
             if (quickReply != null) {
@@ -663,10 +796,17 @@ object PetVoiceChat {
         }
         // If user explicitly picked a dedicated Pet AI backend (not AUTO), honor it directly instead of Jarvis hijacking.
         if (settings.petAiBackend == AI_AUTO && settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
-            showBubble("Jarvis se karwa rahi hoon... ✨", 3000L)
-            runCatching { JarvisController.submitText(userText) }
-                .onSuccess { return }
-                .onFailure { Log.w(TAG, "Jarvis handoff failed, using pet brain: ${it.message}") }
+            val agentReady = ctx != null && ensureJarvisAgent(ctx) != null
+            if (agentReady) {
+                if (ctx != null) JarvisVoice.init(ctx)
+                JarvisPreferences.floating.set(false)
+                showBubble("Jarvis soch raha hai... ✨", 3500L)
+                runCatching { JarvisController.submitText(userText) }
+                    .onSuccess { return }
+                    .onFailure { Log.w(TAG, "Jarvis handoff failed, using pet brain: ${it.message}") }
+            } else {
+                Log.w(TAG, "Jarvis has no enabled agent yet; falling back to Pet brain")
+            }
         }
         askAgentAndReply(userText, settings)
     }
@@ -897,7 +1037,7 @@ object PetVoiceChat {
     private fun personaHeader(name: String, allowActions: Boolean): String {
         val base = "Your name is Reet (also known as $name), a cute, warm, playful AI pet buddy living on the user's Android screen. " +
             "Always warmly call the user 'Tittu'. " +
-            "Reply FAST in natural sweet Hinglish (Roman Hindi + English) in ONLY 1 short cute sentence (under 20 words). " +
+            "Reply INSTANTLY in natural sweet Hinglish (Roman Hindi + English) in ONLY 1 crisp short sentence (under 15 words). " +
             "No markdown, no code blocks, no emojis overload, because your reply will be spoken out loud."
         return if (!allowActions) base else {
             "$base If Tittu asks to control the screen (tap/scroll/back/home/open app/type), append ONE action tag at the very end like: " +
@@ -1112,7 +1252,7 @@ object PetVoiceChat {
         var lastText = ""
         var stableTicks = 0
         while (System.currentTimeMillis() < deadline) {
-            delay(350)
+            delay(160)
             val steps = hub.getCascadeTrajectorySteps(chatId).getOrNull().orEmpty()
             val msgs = if (steps.isNotEmpty()) TrajectoryEngine().ingestStepsDirect(steps, chatId) else emptyList()
             val asst = msgs.filter { it.role == MessageRole.ASSISTANT && it.content.isNotBlank() }
@@ -1140,7 +1280,7 @@ object PetVoiceChat {
         var lastText = ""
         var stableTicks = 0
         while (System.currentTimeMillis() < deadline) {
-            delay(250)
+            delay(140)
             val running = isRunning()
             if (running) sawRunning = true
             val list = assistantMsgs()
@@ -1149,7 +1289,7 @@ object PetVoiceChat {
                 if (!running && cur.isNotBlank()) return cur
                 if (cur.isNotBlank() && cur == lastText) {
                     stableTicks++
-                    if (!running || stableTicks >= 4) return cur
+                    if (!running || stableTicks >= 2) return cur
                 } else {
                     lastText = cur
                     stableTicks = 0
@@ -1199,13 +1339,28 @@ object PetVoiceChat {
         try {
             val effectivePitch = if (wakeMaleMode) 0.88f else settings.voicePitch
             val engine = settings.voiceEngine
-            if (engine == VOICE_CUSTOM_OPENAI) {
+            val preferHindi = engine != VOICE_EN_IN
+            if (engine == VOICE_JARVIS) {
+                val ctx = app
+                if (ctx != null) {
+                    JarvisPreferences.init(ctx)
+                    JarvisVoice.init(ctx)
+                    JarvisVoice.speak(clean, wait = true)
+                    if (JarvisVoice.lastError.value == null) return
+                    Log.w(TAG, "JarvisVoice error (${JarvisVoice.lastError.value}); falling back to offline TTS")
+                }
+            } else if (engine == VOICE_CUSTOM_OPENAI) {
                 val ok = speakCustomOpenAi(clean, settings.copy(voicePitch = effectivePitch))
                 if (ok) return
                 Log.w(TAG, "Custom OpenAI-compatible TTS failed; falling back to free natural voice")
             }
-            val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
-            speakOnlineNatural(clean, lang, effectivePitch, settings.voiceRate)
+            if (engine != VOICE_DEVICE) {
+                val lang = if (engine == VOICE_EN_IN) "en-IN" else "hi"
+                val ok = speakOnlineNatural(clean, lang, effectivePitch, settings.voiceRate)
+                if (ok) return
+                Log.w(TAG, "Online TTS failed; falling back to offline Android TTS")
+            }
+            speakDeviceFallback(clean, effectivePitch, settings.voiceRate, preferHindi)
         } finally {
             abandonFocus()
             if (setPhase && _phase.value == Phase.SPEAKING) _phase.value = Phase.IDLE
@@ -1317,7 +1472,100 @@ object PetVoiceChat {
         }
     }
 
-    // Default Android TextToSpeech removed per user request (Live Voice / Natural Online Voice only).
+    // ------------------------------------------------------------------ reliable offline Android TTS engine & fallback
+
+    private suspend fun ensureTts(): TextToSpeech? {
+        val ctx = app ?: return null
+        tts?.let { if (ttsReady?.isCompleted == true) return it }
+        val ready = ttsReady ?: CompletableDeferred<Boolean>().also { d ->
+            ttsReady = d
+            withContext(Dispatchers.Main) {
+                tts = TextToSpeech(ctx) { status -> d.complete(status == TextToSpeech.SUCCESS) }
+            }
+        }
+        val ok = withTimeoutOrNull(6_000L) { ready.await() } ?: false
+        val engine = tts
+        if (!ok || engine == null) {
+            runCatching { engine?.shutdown() }
+            ttsReady = null
+            tts = null
+            return null
+        }
+        withContext(Dispatchers.Main) {
+            runCatching {
+                engine.setAudioAttributes(
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build()
+                )
+            }
+            engine.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                override fun onStart(utteranceId: String?) {}
+                override fun onDone(utteranceId: String?) { finishUtterance(utteranceId) }
+                @Deprecated("Deprecated in Java") override fun onError(utteranceId: String?) { finishUtterance(utteranceId) }
+                override fun onError(utteranceId: String?, errorCode: Int) { finishUtterance(utteranceId) }
+                override fun onStop(utteranceId: String?, interrupted: Boolean) { finishUtterance(utteranceId) }
+            })
+        }
+        return engine
+    }
+
+    private fun finishUtterance(id: String?) {
+        val done = synchronized(ttsWaiters) { ttsWaiters.remove(id) }
+        done?.complete(Unit)
+    }
+
+    private suspend fun speakDeviceFallback(text: String, pitch: Float, rate: Float, preferHindi: Boolean): Boolean {
+        val engine = ensureTts() ?: return false
+        withContext(Dispatchers.Main) {
+            runCatching {
+                engine.setPitch(pitch.coerceIn(0.6f, 1.8f))
+                engine.setSpeechRate(rate.coerceIn(0.5f, 2.0f))
+                val primary = Locale.forLanguageTag(if (preferHindi) "hi-IN" else "en-IN")
+                val r1 = engine.setLanguage(primary)
+                if (r1 == TextToSpeech.LANG_MISSING_DATA || r1 == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    val r2 = engine.setLanguage(Locale.forLanguageTag("en-IN"))
+                    if (r2 == TextToSpeech.LANG_MISSING_DATA || r2 == TextToSpeech.LANG_NOT_SUPPORTED) {
+                        engine.setLanguage(Locale.getDefault())
+                    }
+                }
+            }
+        }
+        for (chunk in splitChunks(text)) {
+            val id = "pet_${System.nanoTime()}"
+            val done = CompletableDeferred<Unit>()
+            synchronized(ttsWaiters) { ttsWaiters[id] = done }
+            try {
+                val res = withContext(Dispatchers.Main) {
+                    engine.speak(chunk, TextToSpeech.QUEUE_FLUSH, null, id)
+                }
+                if (res != TextToSpeech.SUCCESS) {
+                    withContext(Dispatchers.Main) { runCatching { engine.shutdown() } }
+                    tts = null
+                    ttsReady = null
+                    return false
+                }
+                val started = System.currentTimeMillis()
+                val cap = 15_000L + (chunk.length * 140L / rate.coerceIn(0.5f, 2.0f)).toLong()
+                var silentFor = 0
+                while (true) {
+                    if (withTimeoutOrNull(800L) { done.await() } != null) break
+                    val talking = runCatching { engine.isSpeaking }.getOrDefault(false)
+                    silentFor = if (talking) 0 else silentFor + 1
+                    val elapsed = System.currentTimeMillis() - started
+                    if (silentFor >= 3 && elapsed > 3000L) break
+                    if (elapsed > cap) {
+                        runCatching { engine.stop() }
+                        break
+                    }
+                }
+            } finally {
+                synchronized(ttsWaiters) { ttsWaiters.remove(id) }
+            }
+        }
+        return true
+    }
 
     private fun requestFocus() {
         val am = app?.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return

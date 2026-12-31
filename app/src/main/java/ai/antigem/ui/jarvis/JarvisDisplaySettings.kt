@@ -168,20 +168,24 @@ internal fun OutsideApp() {
         Unit
     }
     SettingsCardRow {
+        LaunchedEffect(floating) {
+            if (floating) P.floating.set(false)
+        }
         SearchableSetting(
             SettingsSection.JARVIS_OUTSIDE, L.jarvis.settings.floatOverOtherApps, hint = L.jarvis.settings.outsideAntigemTheOrbFloatsOver,
             keywords = "overlay draw orb bubble"
         ) {
             SettingsSwitch(
                 L.jarvis.settings.floatOverOtherApps,
-                floating, onChange = { on ->
-                    P.floating.set(on)
-                    if (on) P.floatingHidden.set(false)
-                    if (on && !canDraw) openOverlaySettings()
-                }, hint = L.jarvis.settings.outsideAntigemTheOrbFloatsOver
+                false,
+                onChange = {
+                    P.floating.set(false)
+                    if (!canDraw) openOverlaySettings()
+                },
+                hint = "Merged into the Pet — Jarvis runs inside your floating Pet instead of a separate orb."
             )
         }
-        JarvisHint(if (canDraw) L.common.allowed else L.jarvis.settings.needsDisplayOverOtherAppsFor)
+        JarvisHint(if (canDraw) "Display over other apps is allowed. Enable 'Outside AntiGem' in Settings → Pets to float the unified Pet + Jarvis." else L.jarvis.settings.needsDisplayOverOtherAppsFor)
         if (!canDraw) JarvisInset {
             TextButton(onClick = openOverlaySettings, modifier = Modifier.searchableSetting(
                 SettingsSection.JARVIS_OUTSIDE, L.common.allow, keywords = "overlay permission")) { Text(L.common.allow) }

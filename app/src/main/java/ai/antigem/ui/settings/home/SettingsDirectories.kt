@@ -53,7 +53,6 @@ internal fun SettingsDirectory(
                 link(HOME_SECURITY, Icons.Outlined.Key)
             ),
             L.settings.personal.manage to buildList {
-                add(link(JARVIS, Icons.Outlined.Mic))
                 if (access.allows(AGY_VOICE)) add(link(AGY_VOICE, Icons.Outlined.RecordVoiceOver))
                 add(link(NETWORK_INTERCEPTOR, Icons.Outlined.NetworkCheck))
             }

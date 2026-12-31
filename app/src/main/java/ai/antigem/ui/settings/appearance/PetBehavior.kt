@@ -702,17 +702,27 @@ internal fun PetChatAuditorCard(s: PetSettings, update: PetUpdate) {
 @Composable
 internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) { ai.antigem.data.jarvis.JarvisPreferences.init(context.applicationContext) }
+    LaunchedEffect(Unit) {
+        ai.antigem.data.jarvis.JarvisPreferences.init(context.applicationContext)
+        ai.antigem.data.jarvis.JarvisVoice.init(context.applicationContext)
+        ai.antigem.ui.components.pet.PetVoiceChat.init(context.applicationContext)
+        ai.antigem.data.jarvis.JarvisPreferences.floating.set(false)
+    }
     val jarvisOn by ai.antigem.data.jarvis.JarvisPreferences.enabled.state.collectAsState()
     val voiceAssistantOn by ai.antigem.data.jarvis.JarvisPreferences.voiceAssistant.state.collectAsState()
     val handsFree by ai.antigem.data.jarvis.JarvisPreferences.handsFree.state.collectAsState()
     val hotword by ai.antigem.data.jarvis.JarvisPreferences.hotword.state.collectAsState()
+    val jarvisAgent by ai.antigem.data.jarvis.JarvisPreferences.agent.state.collectAsState()
+    val jarvisVoice by ai.antigem.data.jarvis.JarvisPreferences.voices.current.collectAsState()
+    val jarvisNotice by ai.antigem.data.jarvis.JarvisController.notice.collectAsState()
+    val jarvisVoiceError by ai.antigem.data.jarvis.JarvisVoice.lastError.collectAsState()
     val a11yOk = ai.antigem.ui.components.pet.PetVoiceChat.isAccessibilityReady()
+    var testStatus by remember { mutableStateOf<String?>(null) }
 
     SettingsCardRow {
         SettingsGroupLabel("Unified Pet = Jarvis Control Center")
         Text(
-            "Jarvis floating orb is merged into the Pet. Control every Jarvis setting right here inside Pets.",
+            "Jarvis ka separate Settings option & floating orb ab Pet ke andar merge ho gaya hai. Voice, wake words, agent, tasks, approvals & TTS yahin se control karo.",
             Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -721,28 +731,49 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
             "Jarvis Engine (Master ON/OFF)",
             jarvisOn,
             { on ->
-                ai.antigem.data.jarvis.JarvisPreferences.enabled.set(on)
                 ai.antigem.data.jarvis.JarvisPreferences.floating.set(false)
+                if (on) {
+                    ai.antigem.ui.components.pet.PetVoiceChat.ensureJarvisAgent(context)
+                    ai.antigem.data.jarvis.JarvisVoice.init(context.applicationContext)
+                }
+                if (ai.antigem.data.jarvis.JarvisController.isAttached) {
+                    ai.antigem.data.jarvis.JarvisController.setEnabled(on)
+                } else {
+                    ai.antigem.data.jarvis.JarvisPreferences.enabled.set(on)
+                }
             },
-            hint = "Runs silently behind the Pet — no separate Jarvis overlay"
+            hint = "Runs completely inside the Pet — no separate Jarvis orb/overlay"
         )
         SettingsRule()
         SettingsSwitch(
             "Voice Assistant",
             voiceAssistantOn,
-            { ai.antigem.data.jarvis.JarvisPreferences.voiceAssistant.set(it) },
-            hint = "Allow spoken commands & wake word activation"
+            { on ->
+                if (ai.antigem.data.jarvis.JarvisController.isAttached) {
+                    ai.antigem.data.jarvis.JarvisController.setVoiceAssistant(on)
+                } else {
+                    ai.antigem.data.jarvis.JarvisPreferences.voiceAssistant.set(on)
+                }
+            },
+            hint = "Allow spoken commands, replies & wake word activation"
         )
         SettingsRule()
         SettingsSwitch(
             "Hands-Free Listening",
             handsFree,
-            { ai.antigem.data.jarvis.JarvisPreferences.handsFree.set(it) },
+            { on ->
+                if (ai.antigem.data.jarvis.JarvisController.isAttached) {
+                    ai.antigem.data.jarvis.JarvisController.setHandsFree(on)
+                } else {
+                    ai.antigem.data.jarvis.JarvisPreferences.handsFree.set(on)
+                }
+            },
             hint = "Keep listening in background (${if (hotword == "phrase") "Wake word ON" else "Tap to talk"})"
         )
-        Row(
+        FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Text(
                 if (jarvisOn) "Engine: ON" else "Engine: OFF",
@@ -752,10 +783,68 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
             )
             Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
-                if (a11yOk) "Screen Control: ON" else "Screen Control: OFF",
+                "Agent: ${jarvisAgent.ifBlank { "AUTO/NOT SET" }}",
+                style = MaterialTheme.typography.labelMedium,
+                color = if (jarvisAgent.isNotBlank()) Color(0xFF22C55E) else MaterialTheme.colorScheme.error
+            )
+            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                "TTS: ${jarvisVoice.provider.name}",
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary
+            )
+            Text("•", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (a11yOk) "Screen: ON" else "Screen: OFF",
                 style = MaterialTheme.typography.labelMedium,
                 color = if (a11yOk) Color(0xFF22C55E) else MaterialTheme.colorScheme.error
             )
+        }
+        jarvisNotice?.let { n ->
+            Text(
+                "Status: ${n.text}",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        jarvisVoiceError?.let { err ->
+            Text(
+                "TTS Error: $err (offline Android TTS fallback active)",
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
+        testStatus?.let { st ->
+            Text(
+                st,
+                Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Button(
+                onClick = {
+                    ai.antigem.ui.components.pet.PetVoiceChat.testJarvis(context) { msg -> testStatus = msg }
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Test Jarvis") }
+            OutlinedButton(
+                onClick = {
+                    ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                    ai.antigem.data.jarvis.JarvisVoice.init(context.applicationContext)
+                    ai.antigem.ui.components.pet.PetVoiceChat.testVoice(
+                        PetSettings(voiceEnabled = true, voiceEngine = ai.antigem.ui.components.pet.PetVoiceChat.VOICE_JARVIS)
+                    )
+                    testStatus = "Jarvis TTS voice test chal raha hai..."
+                },
+                modifier = Modifier.weight(1f)
+            ) { Text("Test TTS Voice") }
         }
         FlowRow(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
@@ -765,12 +854,12 @@ internal fun PetUnifiedJarvisCard(open: (SettingsSection) -> Unit) {
             OutlinedButton(onClick = { open(SettingsSection.JARVIS) }) { Text("Jarvis Home") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_WAKE) }) { Text("Wake Words") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_VOICE) }) { Text("Voice Output") }
+            OutlinedButton(onClick = { open(SettingsSection.JARVIS_ENGINE) }) { Text("TTS Engine") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_LISTEN) }) { Text("Listening") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_PERSONALITY) }) { Text("Personality") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_AGENT) }) { Text("Agent") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_TASKS) }) { Text("Tasks") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_APPROVALS) }) { Text("Approvals") }
-            OutlinedButton(onClick = { open(SettingsSection.JARVIS_SCREEN) }) { Text("Screen") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_CHAT) }) { Text("Chat") }
             OutlinedButton(onClick = { open(SettingsSection.JARVIS_SETUP) }) { Text("Setup") }
         }
@@ -1060,7 +1149,7 @@ internal fun PetMemoryAndLearnCard(s: PetSettings, update: PetUpdate) {
  * All permissions needed for full phone control, floating overlay, wake words, and Default Digital Assistant App.
  */
 @Composable
-internal fun PetPermissionsCard() {
+internal fun PetPermissionsCard(open: ((SettingsSection) -> Unit)? = null) {
     val context = LocalContext.current
     val owner = LocalLifecycleOwner.current
     var tick by remember { mutableIntStateOf(0) }
@@ -1085,8 +1174,17 @@ internal fun PetPermissionsCard() {
         pm?.isIgnoringBatteryOptimizations(context.packageName) == true
     }
 
+    val writeSettingsOk = remember(tick) { ai.antigem.ui.components.pet.PetSystemActions.canWriteSystemSettings(context) }
+    val adbState by ai.antigem.data.adb.AdbConnectManager.state.collectAsState()
+    val adbOk = adbState.connectedDevice != null
+    val termuxApiAppOk = remember(tick) { ai.antigem.data.local.LocalEnvironmentManager.isTermuxApiAppInstalled(context) }
+    val termuxApiPkgOk = remember(tick) { ai.antigem.data.local.LocalEnvironmentManager.isTermuxApiPackageInstalled(context) }
+    val termuxApiOk = termuxApiAppOk && termuxApiPkgOk
+    val readyCount = listOf(overlayOk, micOk, a11yOk, notifOk, assistantOk, batteryOk, writeSettingsOk, adbOk, termuxApiOk).count { it }
+    val totalCount = 9
+
     @Composable
-    fun PermRow(title: String, ok: Boolean, hint: String, onGrant: () -> Unit) {
+    fun PermRow(title: String, ok: Boolean, hint: String, actionLabel: String = "Allow", onGrant: () -> Unit) {
         Row(
             Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1099,14 +1197,35 @@ internal fun PetPermissionsCard() {
             if (ok) {
                 Text("✓ ON", style = MaterialTheme.typography.labelMedium, color = Color(0xFF22C55E), fontWeight = FontWeight.SemiBold)
             } else {
-                TextButton(onClick = onGrant) { Text("Allow") }
+                TextButton(onClick = onGrant) { Text(actionLabel) }
             }
         }
     }
 
     SettingsCardRow {
-        SettingsGroupLabel("Permissions Needed (All)")
-        PermRow("Display over other apps", overlayOk, "Float pet over home screen & other apps") {
+        Row(
+            Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 12.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Full Phone Connection Hub", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold)
+                Text(
+                    if (readyCount == totalCount) "Sab connected hai! Full phone control ready."
+                    else "$readyCount / $totalCount bridges active — tap Allow/Open to finish setup",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            TextButton(onClick = { tick++ }) { Text("Refresh") }
+        }
+        LinearProgressIndicator(
+            progress = { readyCount.toFloat() / totalCount.toFloat() },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).height(6.dp),
+            color = if (readyCount >= 6) Color(0xFF22C55E) else MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceVariant
+        )
+        PermRow("Display over other apps", overlayOk, "Float unified Pet + Jarvis over all apps") {
             runCatching {
                 context.startActivity(
                     android.content.Intent(
@@ -1165,6 +1284,97 @@ internal fun PetPermissionsCard() {
                     ).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
                 )
             }
+        }
+        SettingsRule()
+        PermRow("Modify System Settings", writeSettingsOk, "Lets Pet control screen brightness directly") {
+            ai.antigem.ui.components.pet.PetSystemActions.openWriteSettingsPermission(context)
+        }
+        if (open != null) {
+            SettingsRule()
+            PermRow(
+                "Wireless ADB Connect",
+                adbOk,
+                adbState.connectedDevice?.let { "Connected: ${it.serial}" }
+                    ?: "Optional shell-level control without root",
+                actionLabel = "Open"
+            ) { open(SettingsSection.ADB_CONNECT) }
+            SettingsRule()
+            PermRow(
+                "Termux:API Hardware Tools",
+                termuxApiOk,
+                when {
+                    termuxApiOk -> "App + package ready (battery, camera, SMS, clipboard)"
+                    termuxApiAppOk -> "App installed — install termux-api package"
+                    else -> "Optional battery, camera, SMS & clipboard APIs"
+                },
+                actionLabel = "Open"
+            ) { open(SettingsSection.TERMUX_API) }
+        }
+    }
+}
+
+/**
+ * Interactive quick-action dashboard for testing unified Pet + Jarvis + Phone Control in 1 tap.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun PetQuickCommandsCard(s: PetSettings) {
+    val context = LocalContext.current
+    var lastActionStatus by remember { mutableStateOf<String?>(null) }
+
+    fun runVoiceCmd(cmd: String) {
+        ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+        ai.antigem.ui.components.pet.PetVoiceChat.askText(cmd, s)
+        lastActionStatus = "Ran: \"$cmd\""
+    }
+
+    SettingsCardRow {
+        SettingsGroupLabel("Quick Actions & Voice Commands")
+        Text(
+            "1-tap buttons to test live phone control, Jarvis, voice & status right from the Pets UI.",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        FlowRow(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Button(onClick = {
+                val snap = ai.antigem.ui.components.pet.PetPhoneContext.snapshot(context)
+                val msg = "Tittu! Battery ${if (snap.batteryPct >= 0) "${snap.batteryPct}%" else "unknown"}${if (snap.charging) " charging" else ""}, WiFi ${if (snap.wifi) "ON" else "OFF"}, ${snap.installedApps.size} apps."
+                ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                ai.antigem.ui.components.pet.PetVoiceChat.showExternalMessage(msg, speakIt = s.voiceEnabled, settings = s)
+                lastActionStatus = msg
+            }) { Text("Battery & Status") }
+            OutlinedButton(onClick = { runVoiceCmd("torch toggle") }) { Text("Torch") }
+            OutlinedButton(onClick = { runVoiceCmd("volume up") }) { Text("Vol +") }
+            OutlinedButton(onClick = { runVoiceCmd("volume down") }) { Text("Vol -") }
+            OutlinedButton(onClick = { runVoiceCmd("saturday 7 am alarm lagao") }) { Text("Sat 7 AM Alarm") }
+            OutlinedButton(onClick = { runVoiceCmd("wifi settings") }) { Text("Wi-Fi Panel") }
+            OutlinedButton(onClick = { runVoiceCmd("scroll down") }) { Text("Scroll Down") }
+            OutlinedButton(onClick = { runVoiceCmd("home screen") }) { Text("Home") }
+            OutlinedButton(onClick = { runVoiceCmd("notifications") }) { Text("Notifications") }
+            OutlinedButton(onClick = { runVoiceCmd("open YouTube") }) { Text("Open YouTube") }
+            OutlinedButton(onClick = {
+                ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                ai.antigem.ui.components.pet.PetVoiceChat.openTextInput()
+                lastActionStatus = "Opened floating text box"
+            }) { Text("Type to Pet") }
+            OutlinedButton(onClick = {
+                ai.antigem.ui.components.pet.PetVoiceChat.init(context)
+                ai.antigem.ui.components.pet.PetVoiceChat.startLiveCall(context)
+                lastActionStatus = "Launching Live Call..."
+            }) { Text("Live Call") }
+        }
+        lastActionStatus?.let { st ->
+            Text(
+                st,
+                Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary
+            )
         }
     }
 }
@@ -1539,12 +1749,14 @@ private fun PetVoiceCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsChoice(
-            "Live / Natural Voice Engine",
+            "Voice / TTS Engine",
             s.voiceEngine,
             listOf(
-                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_HINDI to "Hindi / Hinglish (Free Natural)",
-                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_EN_IN to "English India (Free Natural)",
-                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI to "Custom OpenAI-Compatible TTS"
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_HINDI to "Hindi / Hinglish (Free Natural + Offline Fallback)",
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_EN_IN to "English India (Free Natural + Offline Fallback)",
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_JARVIS to "Jarvis TTS Engine (Shared Profile + Fallback)",
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI to "Custom OpenAI-Compatible TTS",
+                ai.antigem.ui.components.pet.PetVoiceChat.VOICE_DEVICE to "Offline Android Device TTS"
             )
         ) { v -> update { it.copy(voiceEngine = v) } }
         if (s.voiceEngine == ai.antigem.ui.components.pet.PetVoiceChat.VOICE_CUSTOM_OPENAI) {
