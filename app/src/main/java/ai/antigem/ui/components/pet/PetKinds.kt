@@ -53,9 +53,9 @@ data class PetSettings(
     val voiceTapTalk: Boolean = true,
     /** Connect all Jarvis tools/brain directly to the pet when Jarvis is enabled. */
     val useJarvisBrain: Boolean = true,
-    /** Speak & show a bubble when any Antigravity/agent task finishes. */
-    val autoAnnounceDone: Boolean = true,
-    /** Automatically start a Live Voice Call when a chat task finishes. */
+    /** Show a quiet bubble when any Antigravity/agent task finishes (never auto-calls). */
+    val autoAnnounceDone: Boolean = false,
+    /** Disabled: Live Voice Calls only start when the user explicitly taps or invokes voice. */
     val autoCallOnDone: Boolean = false,
     /** Saved Antigravity account email assigned to the Floating Pet (blank = keep active). */
     val petAgyAccount: String = "",
@@ -311,8 +311,8 @@ data class PetSettings(
                     voiceTapTalk = o.optBoolean("voiceTap", true),
                     tapAction = o.optInt("tapAction", TAP_ACTION_VOICE_CHAT).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
                     useJarvisBrain = o.optBoolean("useJarvis", true),
-                    autoAnnounceDone = o.optBoolean("autoAnnounce", true),
-                    autoCallOnDone = o.optBoolean("autoCallDone", false),
+                    autoAnnounceDone = o.optBoolean("autoAnnounce", false),
+                    autoCallOnDone = false,
                     petAgyAccount = o.optString("petAcc", "").take(120),
                     defaultAgyAccount = o.optString("defAcc", "").take(120),
                     liveCallControl = o.optBoolean("liveCallCtrl", true),
@@ -323,7 +323,7 @@ data class PetSettings(
                     screenShareQuality = o.optInt("ssQuality", 65).coerceIn(30, 95),
                     checkInHours = o.optInt("checkInHrs", 3).coerceIn(0, 24),
                     checkInQuietHours = o.optBoolean("checkInQuiet", true),
-                    autoCallOnCheckIn = o.optBoolean("autoCallCheckIn", false),
+                    autoCallOnCheckIn = false,
                     dailyLearnEnabled = o.optBoolean("dailyLearn", true),
                     tittuProfile = o.optString("tittuProfile", "").take(1000),
                     petAiBackend = o.optString("petAiBackend", PetVoiceChat.AI_AUTO).takeIf {

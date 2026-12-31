@@ -3,18 +3,26 @@ package ai.antigem.ui.voice
 import ai.antigem.ui.components.AppDropdownMenu
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -174,26 +182,66 @@ private fun statusLine(st: AgyVoiceCall.State, agentWorking: Boolean): String = 
 }
 
 /**
- * The full-screen call (shown while a call runs and is not minimized). Back minimizes it to [AgyVoiceCallPill].
- * [agentWorking]: the call's chat is running a turn right now.
+ * Compact, smooth, draggable in-app floating call window (replaces the old big full-screen dialog completely).
+ * Non-blocking: no dimmed backdrop, touches outside the card go straight to the chat app.
+ * Minimize collapses it to [AgyVoiceCallPill] above the message box.
  */
 @Composable
 fun AgyVoiceCallScreen(agentWorking: Boolean, onOpenAgySettings: () -> Unit) {
     val st by AgyVoiceCall.state.collectAsState()
     if (!st.active || st.minimized) return
-    var panel by remember { mutableStateOf<CallPanel?>(null) }
-    fun dismiss() {
-        when {
-            panel != null -> panel = null
-            st.phase == Phase.FAILED -> AgyVoiceCall.end()
-            else -> AgyVoiceCall.setMinimized(true)
-        }
+    val context = LocalContext.current
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val haptics = LocalHapticFeedback.current
+
+    // Keep screen on softly during active call & give subtle haptic when connected/failed
+    ai.antigem.ui.components.KeepScreenOn(st.active)
+    var wasLive by remember { mutableStateOf(false) }
+    LaunchedEffect(st.phase) {
+        if (st.phase == Phase.LIVE && !wasLive) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        if (st.phase == Phase.FAILED) haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        wasLive = st.phase == Phase.LIVE || wasLive
     }
-    Dialog(
-        onDismissRequest = ::dismiss,
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false, dismissOnClickOutside = false)
-    ) {
-        CallContent(st, agentWorking, onOpenAgySettings, panel, { panel = it }, ::dismiss)
+
+    var cardSize by remember { mutableStateOf(IntSize.Zero) }
+    var offsetX by remember { mutableFloatStateOf(0f) }
+    var offsetY by remember { mutableFloatStateOf(with(density) { 64.dp.toPx() }) }
+    var initialized by remember { mutableStateOf(false) }
+
+    BoxWithConstraints(Modifier.fillMaxSize().systemBarsPadding()) {
+        val maxW = with(density) { maxWidth.toPx() }
+        val maxH = with(density) { maxHeight.toPx() }
+        LaunchedEffect(maxW, cardSize.width) {
+            if (cardSize.width > 0 && !initialized) {
+                offsetX = ((maxW - cardSize.width) / 2f).coerceAtLeast(0f)
+                initialized = true
+            } else if (cardSize.width > 0) {
+                offsetX = offsetX.coerceIn(0f, (maxW - cardSize.width).coerceAtLeast(0f))
+                offsetY = offsetY.coerceIn(0f, (maxH - cardSize.height).coerceAtLeast(0f))
+            }
+        }
+        val shown = remember { MutableTransitionState(false) }.apply { targetState = true }
+        AnimatedVisibility(
+            visibleState = shown,
+            enter = fadeIn(tween(180)) + scaleIn(spring(dampingRatio = 0.8f, stiffness = 420f), initialScale = 0.92f),
+            exit = fadeOut(tween(140)) + scaleOut(tween(140), targetScale = 0.92f),
+            modifier = Modifier.offset { IntOffset(offsetX.roundToInt(), offsetY.roundToInt()) }
+        ) {
+            AgyVoiceFloatingMiniCard(
+                agentWorking = agentWorking,
+                onMinimize = { AgyVoiceCall.setMinimized(true) },
+                onHide = { AgyVoiceCall.setMinimized(true) },
+                onRetry = { AgyVoiceCall.retry(context) },
+                onDrag = { dx, dy ->
+                    val limX = (maxW - cardSize.width).coerceAtLeast(0f)
+                    val limY = (maxH - cardSize.height).coerceAtLeast(0f)
+                    offsetX = (offsetX + dx).coerceIn(0f, limX)
+                    offsetY = (offsetY + dy).coerceIn(0f, limY)
+                },
+                onDragEnd = { },
+                onSize = { cardSize = it }
+            )
+        }
     }
 }
 
@@ -997,14 +1045,14 @@ fun AgyVoiceFloatingCircle(
 }
 
 /**
- * Compact draggable mini call card ([AgyVoiceBubble]): ~288dp wide so answers never cover the whole screen.
- * Shows the latest 2–3 lines of reply in a scrollable strip + quick Mute, Audio Output, End, Minimize & Expand controls.
+ * Compact, silky-smooth draggable mini call card (the ONLY call window — both in-app and floating over other apps).
+ * Supports smooth animated resizing when toggling captions, voice-reactive spring orb, quick Mute, Audio Output picker,
+ * live 2–3 line scrollable captions strip, Minimize to orb/pill, and End call.
  */
 @Composable
 fun AgyVoiceFloatingMiniCard(
     agentWorking: Boolean,
     onMinimize: () -> Unit,
-    onExpand: () -> Unit,
     onHide: () -> Unit,
     onRetry: () -> Unit,
     onDrag: (dx: Float, dy: Float) -> Unit,
@@ -1013,110 +1061,178 @@ fun AgyVoiceFloatingMiniCard(
 ) {
     val st by AgyVoiceCall.state.collectAsState()
     if (!st.active) return
+    val context = LocalContext.current
     val voice = AgyVoicePreferences.voiceOf(st.voice)
+    val captionsOn by AgyVoicePreferences.captions.collectAsState()
     val clock = rememberCallClock(st.connectedAt)
     val level by AgyVoiceCall.voiceLevel.collectAsState()
     val mic by AgyVoiceCall.micLevel.collectAsState()
-    val pulse by animateFloatAsState(1f + 0.25f * max(level, if (st.muted) 0f else mic * 0.7f), tween(120), label = "miniOrb")
+    val pulse by animateFloatAsState(
+        1f + 0.28f * max(level, if (st.muted) 0f else mic * 0.75f),
+        spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow),
+        label = "miniOrb"
+    )
     val failed = st.phase == Phase.FAILED
     val latestLine = st.lines.lastOrNull { it.text.isNotBlank() }
     val scroll = rememberScrollState()
+    var showAudioMenu by remember { mutableStateOf(false) }
+
     LaunchedEffect(latestLine?.key, latestLine?.text) {
         scroll.animateScrollTo(scroll.maxValue)
     }
     val dragHeader = rememberBubbleDrag(onTap = {}, onDrag = onDrag, onDragEnd = onDragEnd)
+
     Surface(
         modifier = Modifier
             .onSizeChanged(onSize)
-            .widthIn(min = 248.dp, max = 296.dp),
-        shape = RoundedCornerShape(20.dp),
+            .widthIn(min = 258.dp, max = 304.dp)
+            .animateContentSize(spring(dampingRatio = 0.82f, stiffness = 420f)),
+        shape = RoundedCornerShape(22.dp),
         color = Color.Transparent,
-        shadowElevation = 10.dp,
-        border = BorderStroke(1.dp, rgb(voice.core).copy(alpha = 0.45f))
+        shadowElevation = 14.dp,
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(listOf(rgb(voice.core).copy(alpha = 0.65f), Color.White.copy(alpha = 0.14f)))
+        )
     ) {
         Column(
             Modifier
-                .background(Brush.verticalGradient(listOf(rgb(voice.deep).copy(alpha = 0.96f), Ink.copy(alpha = 0.95f))))
-                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(rgb(voice.deep).copy(alpha = 0.96f), Ink.copy(alpha = 0.95f))
+                    )
+                )
+                .padding(horizontal = 11.dp, vertical = 9.dp)
         ) {
-            // Compact header: drag handle ONLY on the orb/title area so buttons always receive taps!
-            Row(
-                Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+            // Subtle pill drag handle at very top
+            Box(
+                Modifier.fillMaxWidth().padding(bottom = 5.dp).then(dragHeader),
+                contentAlignment = Alignment.Center
             ) {
+                Box(
+                    Modifier
+                        .width(30.dp)
+                        .height(3.dp)
+                        .clip(CircleShape)
+                        .background(Color.White.copy(alpha = 0.25f))
+                )
+            }
+
+            // Header: drag handle on orb + title only, buttons stay crisp & tappable
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Row(
                     Modifier.weight(1f).then(dragHeader).padding(end = 4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
-                        Modifier
-                            .size(18.dp)
-                            .graphicsLayer { scaleX = pulse; scaleY = pulse }
-                            .clip(CircleShape)
-                            .background(Brush.radialGradient(listOf(rgb(voice.glint), rgb(voice.core), rgb(voice.deep))))
-                    )
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.size(26.dp)) {
+                        Box(
+                            Modifier
+                                .size(22.dp)
+                                .graphicsLayer { scaleX = pulse; scaleY = pulse }
+                                .clip(CircleShape)
+                                .background(
+                                    Brush.radialGradient(
+                                        listOf(rgb(voice.glint), rgb(voice.core), rgb(voice.deep))
+                                    )
+                                )
+                        )
+                    }
                     Spacer(Modifier.width(8.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
                             st.title.ifBlank { if (st.provider == AgyVoiceCall.Provider.CODEX) "Codex" else "Reet Call" },
                             color = Color.White,
-                            fontSize = 12.5.sp,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            clock ?: statusLine(st, agentWorking),
-                            color = Color.White.copy(alpha = 0.65f),
-                            fontSize = 10.5.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                            if (st.phase == Phase.LIVE) LiveDot(rgb(voice.core))
+                            Text(
+                                clock ?: statusLine(st, agentWorking),
+                                color = Color.White.copy(alpha = 0.68f),
+                                fontSize = 10.5.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                if (!failed) {
+                    IconButton(
+                        onClick = { AgyVoicePreferences.setCaptions(!captionsOn) },
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            if (captionsOn) Icons.Rounded.ClosedCaption else Icons.Rounded.ClosedCaptionDisabled,
+                            L.voice.agyVoiceCallUi.captions,
+                            tint = if (captionsOn) rgb(voice.glint) else Color.White.copy(alpha = 0.5f),
+                            modifier = Modifier.size(17.dp)
                         )
                     }
                 }
-                IconButton(onClick = { if (failed) AgyVoiceCall.end() else onMinimize() }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.KeyboardArrowDown, L.voice.agyVoiceCallUi.minimize, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(18.dp))
+                IconButton(
+                    onClick = { if (failed) AgyVoiceCall.end() else onMinimize() },
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.KeyboardArrowDown,
+                        L.voice.agyVoiceCallUi.minimize,
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
-                IconButton(onClick = onExpand, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.AutoMirrored.Rounded.OpenInNew, L.common.open, tint = Color.White.copy(alpha = 0.85f), modifier = Modifier.size(16.dp))
-                }
-                IconButton(onClick = onHide, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Rounded.VisibilityOff, L.voice.agyVoiceCallUi.hideForThisCall, tint = Color.White.copy(alpha = 0.7f), modifier = Modifier.size(16.dp))
+                IconButton(
+                    onClick = onHide,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Rounded.VisibilityOff,
+                        L.voice.agyVoiceCallUi.hideForThisCall,
+                        tint = Color.White.copy(alpha = 0.65f),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
-            // Compact 2-3 line scrollable reply area so long responses never block the screen
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 8.dp)
-                    .heightIn(min = 24.dp, max = 66.dp)
-                    .verticalScroll(scroll)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color.White.copy(alpha = 0.06f))
-                    .padding(horizontal = 8.dp, vertical = 5.dp)
-            ) {
-                val displayText = when {
-                    failed -> st.error?.ifBlank { L.voice.agyVoiceCallUi.callEnded } ?: L.voice.agyVoiceCallUi.callEnded
-                    latestLine != null -> {
-                        val who = if (latestLine.role == AgyVoiceCall.Role.USER) "Tittu: " else "Reet: "
-                        who + latestLine.text
+
+            // Smooth collapsible 2–3 line scrollable live transcript (always shown when failed)
+            AnimatedVisibility(visible = failed || captionsOn) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 7.dp, bottom = 8.dp)
+                        .heightIn(min = 26.dp, max = 68.dp)
+                        .verticalScroll(scroll)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                ) {
+                    val displayText = when {
+                        failed -> st.error?.ifBlank { L.voice.agyVoiceCallUi.callEnded } ?: L.voice.agyVoiceCallUi.callEnded
+                        latestLine != null -> {
+                            val who = if (latestLine.role == AgyVoiceCall.Role.USER) "Tittu: " else "Reet: "
+                            who + latestLine.text
+                        }
+                        else -> statusLine(st, agentWorking)
                     }
-                    else -> statusLine(st, agentWorking)
+                    Text(
+                        displayText,
+                        color = if (failed) Color(0xFFFFB4B4) else Color.White.copy(alpha = 0.92f),
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
                 }
-                Text(
-                    displayText,
-                    color = if (failed) Color(0xFFFFB4B4) else Color.White.copy(alpha = 0.9f),
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp
-                )
             }
-            // Compact controls row
+            if (!failed && !captionsOn) Spacer(Modifier.height(7.dp))
+
+            // Controls row
             if (failed) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Surface(
                         onClick = onRetry,
-                        shape = RoundedCornerShape(10.dp),
-                        color = rgb(voice.core).copy(alpha = 0.3f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = rgb(voice.core).copy(alpha = 0.34f),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
@@ -1125,13 +1241,13 @@ fun AgyVoiceFloatingMiniCard(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 7.dp)
+                            modifier = Modifier.padding(vertical = 8.dp)
                         )
                     }
                     Surface(
                         onClick = { AgyVoiceCall.end() },
-                        shape = RoundedCornerShape(10.dp),
-                        color = CallRed.copy(alpha = 0.9f),
+                        shape = RoundedCornerShape(12.dp),
+                        color = CallRed.copy(alpha = 0.92f),
                         modifier = Modifier.weight(1f)
                     ) {
                         Text(
@@ -1140,20 +1256,20 @@ fun AgyVoiceFloatingMiniCard(
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             textAlign = TextAlign.Center,
-                            modifier = Modifier.padding(vertical = 7.dp)
+                            modifier = Modifier.padding(vertical = 8.dp)
                         )
                     }
                 }
             } else {
                 Row(
                     Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Surface(
                         onClick = { AgyVoiceCall.toggleMute() },
                         shape = CircleShape,
-                        color = if (st.muted) CallRed.copy(alpha = 0.85f) else Color.White.copy(alpha = 0.14f),
+                        color = if (st.muted) CallRed.copy(alpha = 0.88f) else Color.White.copy(alpha = 0.14f),
                         modifier = Modifier.size(36.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1165,15 +1281,70 @@ fun AgyVoiceFloatingMiniCard(
                             )
                         }
                     }
+
+                    // Audio output quick toggle / picker
+                    Box {
+                        val out = st.audioOutput
+                        val speakerToggle = st.audioOutputs.size == 2 &&
+                            AudioOutput.EARPIECE in st.audioOutputs && AudioOutput.SPEAKER in st.audioOutputs
+                        Surface(
+                            onClick = {
+                                if (speakerToggle) {
+                                    val next = if (out == AudioOutput.SPEAKER) AudioOutput.EARPIECE else AudioOutput.SPEAKER
+                                    if (!AgyVoiceCall.selectAudioOutput(next)) {
+                                        Toast.makeText(context, L.voice.agyVoiceCallUi.couldntSwitchAudioOutput, Toast.LENGTH_SHORT).show()
+                                    }
+                                } else if (st.audioOutputs.isNotEmpty()) {
+                                    showAudioMenu = true
+                                }
+                            },
+                            enabled = st.inCall,
+                            shape = CircleShape,
+                            color = if (out == AudioOutput.SPEAKER || out == AudioOutput.BLUETOOTH) rgb(voice.core).copy(alpha = 0.3f)
+                            else Color.White.copy(alpha = 0.14f),
+                            modifier = Modifier.size(36.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    out?.icon ?: Icons.Rounded.VolumeUp,
+                                    out?.label ?: L.voice.agyVoiceCallUi.audioOutput,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                        }
+                        AppDropdownMenu(expanded = showAudioMenu && st.inCall, onDismissRequest = { showAudioMenu = false }) {
+                            st.audioOutputs.forEach { target ->
+                                DropdownMenuItem(
+                                    text = { Text(target.label) },
+                                    leadingIcon = { Icon(target.icon, null) },
+                                    trailingIcon = if (target == out) ({ Icon(Icons.Rounded.Check, null) }) else null,
+                                    onClick = {
+                                        showAudioMenu = false
+                                        if (!AgyVoiceCall.selectAudioOutput(target)) {
+                                            Toast.makeText(context, L.voice.agyVoiceCallUi.couldntSwitchAudioOutput, Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    }
+
                     Text(
-                        if (st.muted) "Muted" else if (st.agentSpeaking) "Speaking…" else if (agentWorking) "Working…" else "Listening",
-                        color = Color.White.copy(alpha = 0.65f),
+                        when {
+                            st.muted -> "Muted"
+                            st.agentSpeaking -> "Speaking…"
+                            agentWorking -> "Working…"
+                            else -> "Listening"
+                        },
+                        color = Color.White.copy(alpha = 0.68f),
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f).padding(horizontal = 8.dp),
+                        modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center
                     )
+
                     Surface(
                         onClick = { AgyVoiceCall.end() },
                         shape = RoundedCornerShape(18.dp),
@@ -1185,7 +1356,7 @@ fun AgyVoiceFloatingMiniCard(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Icon(Icons.Rounded.CallEnd, L.voice.agyVoiceCallUi.endCall, tint = Color.White, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.CallEnd, L.voice.agyVoiceCallUi.endCall, tint = Color.White, modifier = Modifier.size(15.dp))
                             Text("End", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                         }
                     }

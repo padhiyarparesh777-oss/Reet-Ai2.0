@@ -129,12 +129,8 @@ class PetCheckInWorker(
             }.onFailure { Log.w(TAG, "Check-in notification failed: ${it.message}") }
 
             PetVoiceChat.init(app)
-            if (settings.autoCallOnCheckIn) {
-                PetVoiceChat.showExternalMessage(msg, speakIt = false, settings = settings)
-                PetVoiceChat.startLiveCall(app)
-            } else {
-                PetVoiceChat.showExternalMessage(msg, speakIt = settings.voiceEnabled, settings = settings)
-            }
+            // Never auto-start a live call from a background check-in; Tittu taps the notification action when he wants to talk.
+            PetVoiceChat.showExternalMessage(msg, speakIt = false, settings = settings)
         }
     }
 }

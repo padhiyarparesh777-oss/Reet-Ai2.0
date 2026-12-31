@@ -363,7 +363,7 @@ object PetVoiceChat {
         cur.contains(context.packageName, ignoreCase = true)
     }.getOrDefault(false)
 
-    /** Listens for completed Antigravity / agent tasks: announces aloud, auto-audits issues, and optionally starts a Live Call. */
+    /** Listens for completed Antigravity / agent tasks: shows safe audit/status bubbles WITHOUT ever auto-starting a Live Call or speaking unexpectedly. */
     private fun startCompletionWatcher(ctx: Context) {
         scope.launch {
             ChatCompletionMonitor.events.collect { conv ->
@@ -373,24 +373,11 @@ object PetVoiceChat {
                 if (settings.autoAuditOnFinish) {
                     PetChatAuditor.auditSingle(ctx, vmRef, conv, settings) { finding ->
                         val alert = "Tittu! $label mein issue mila (${finding.severity.name}). Approve karke fix bhej do!"
-                        showExternalMessage(alert, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                        showExternalMessage(alert, speakIt = false, settings = settings)
                     }
                 }
-                if (!settings.autoAnnounceDone && !settings.autoCallOnDone) return@collect
-                if (settings.autoCallOnDone && !AgyVoiceCall.state.value.inCall) {
-                    showBubble("Tittu! $label complete! Call laga rahi hoon...", 3500L)
-                    startLiveCall(ctx)
-                } else if (settings.autoAnnounceDone) {
-                    val msg = "Tittu! $label wala kaam pura ho gaya!"
-                    if (settings.voiceEnabled) {
-                        _phase.value = Phase.SPEAKING
-                        showBubble(msg)
-                        speak(msg, settings, setPhase = false)
-                        _phase.value = Phase.IDLE
-                        showBubble(msg, 4500L)
-                    } else {
-                        showBubble(msg, 5000L)
-                    }
+                if (settings.autoAnnounceDone) {
+                    showBubble("Tittu! $label wala kaam pura ho gaya!", 4500L)
                 }
             }
         }

@@ -1,7 +1,6 @@
 package ai.antigem.ui.voice
 
 import android.content.Context
-import android.content.Intent
 import android.graphics.PixelFormat
 import android.os.Build
 import android.provider.Settings
@@ -21,7 +20,6 @@ import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
-import ai.antigem.MainActivity
 import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.voice.AgyVoicePreferences
 import ai.antigem.data.voice.VoiceCallLauncher
@@ -38,13 +36,9 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 /**
- * The floating call window (Settings → Antigravity → Voice calls, off by default): drawn over other apps ("Display over
- * other apps") while a call runs and AntiGem is not on screen. Open, it is a panel on the lower half of the screen
- * ([AgyVoiceFloatingPanel]); minimized, a circle that can be dragged and docks to a side ([AgyVoiceFloatingCircle]).
- *
- * A call started from the Voice call tile or shortcut opens as the panel; leaving the app during a call shows the
- * circle; a failed call opens the panel to say why. After that the user's last choice holds for the call. It follows
- * the call itself (not the call service, which stops as soon as a call fails), so a failure stays up until Close.
+ * The compact floating call window drawn over other apps ("Display over other apps") while a call runs and the app is
+ * not on screen. No big/half-screen panel: it shows either the sleek draggable [AgyVoiceFloatingMiniCard] (default) or
+ * the pulsing [AgyVoiceFloatingCircle] docked to a side.
  */
 object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     private const val TAG = "AgyVoiceCall"
@@ -62,13 +56,13 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     private var view: ComposeView? = null
     private var params: WindowManager.LayoutParams? = null
 
-    enum class Mode { CIRCLE, MINI, PANEL }
+    enum class Mode { CIRCLE, MINI }
 
     private val _mode = MutableStateFlow(Mode.MINI)
-    /** Current floating window size: compact [Mode.CIRCLE], draggable [Mode.MINI] card (default), or full [Mode.PANEL]. */
+    /** Current floating window size: compact [Mode.CIRCLE] or draggable [Mode.MINI] card (default). */
     val mode: StateFlow<Mode> = _mode.asStateFlow()
 
-    private val _expanded = MutableStateFlow(false)
+    private val _expanded = MutableStateFlow(true)
     /** Kept for compatibility: true when not minimized to the orb circle. */
     val expanded: StateFlow<Boolean> = _expanded.asStateFlow()
 
@@ -84,7 +78,6 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     private var callKey = 0L
     private var lastPhase = AgyVoiceCall.Phase.IDLE
     private var hiddenByUser = false
-    private var openNext = false
 
     private val notRunning = MutableStateFlow(false)
     private val noChat = MutableStateFlow<Conversation?>(null)
@@ -105,27 +98,22 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
         }
     }
 
-    /** The next call opens as the panel (started from the tile or shortcut, or "Try again" in the panel). */
+    /** Kept for callers: always opens as the compact [Mode.MINI] card (big panel removed). */
     fun openPanelForNextCall() {
-        openNext = true
+        setMode(Mode.MINI)
     }
 
     private fun follow(st: AgyVoiceCall.State, on: Boolean, appVisible: Boolean) {
         if (st.active && st.startedAtWall != callKey) {
-            // a new call starts in compact MINI mode (never blocks half the screen!)
             callKey = st.startedAtWall
             hiddenByUser = false
             setMode(Mode.MINI)
-            openNext = false
         }
         if (st.phase == AgyVoiceCall.Phase.FAILED && lastPhase != AgyVoiceCall.Phase.FAILED) {
-            // show compact failure card with Retry/Close even when hidden
             hiddenByUser = false
             setMode(Mode.MINI)
         }
         lastPhase = st.phase
-        // the app shows the call itself; leaving it again shows the compact mini card
-        if (appVisible && st.active && st.phase != AgyVoiceCall.Phase.FAILED) setMode(Mode.MINI)
         if (st.active && on && !appVisible && !hiddenByUser) show() else hide()
     }
 
@@ -139,34 +127,22 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
         runCatching { wm?.updateViewLayout(v, p) }
     }
 
-    private fun setExpanded(open: Boolean) {
-        setMode(if (open) Mode.MINI else Mode.CIRCLE)
-    }
-
-    /** The window's size and place: compact draggable [Mode.MINI] card, full [Mode.PANEL], or orb [Mode.CIRCLE]. */
+    /** The window's size and place: compact draggable [Mode.MINI] card or docked orb [Mode.CIRCLE]. */
     private fun layout(p: WindowManager.LayoutParams) {
         val screen = (app ?: return).resources.displayMetrics
         val dp = screen.density
-        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        val baseFlags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+            WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
+            WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
         when (_mode.value) {
-            Mode.PANEL -> {
-                p.width = WindowManager.LayoutParams.MATCH_PARENT
-                p.height = (screen.heightPixels * 0.52f).toInt()
-                    .coerceAtLeast((360 * dp).toInt())
-                    .coerceAtMost(screen.heightPixels - (80 * dp).toInt())
-                p.gravity = Gravity.BOTTOM
-                p.x = 0
-                p.y = 0
-                p.flags = baseFlags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
-            }
             Mode.MINI -> {
-                val cardW = if (miniSize.width > 0) miniSize.width else (288 * dp).toInt()
-                val cardH = if (miniSize.height > 0) miniSize.height else (160 * dp).toInt()
+                val cardW = if (miniSize.width > 0) miniSize.width else (292 * dp).toInt()
+                val cardH = if (miniSize.height > 0) miniSize.height else (168 * dp).toInt()
                 p.width = WindowManager.LayoutParams.WRAP_CONTENT
                 p.height = WindowManager.LayoutParams.WRAP_CONTENT
                 p.gravity = Gravity.TOP or Gravity.START
                 val defX = (screen.widthPixels - cardW) / 2
-                val defY = (72 * dp).toInt()
+                val defY = (76 * dp).toInt()
                 p.x = (miniX ?: defX).coerceIn(0, maxOf(0, screen.widthPixels - cardW))
                 p.y = (miniY ?: defY).coerceIn(0, maxOf(0, screen.heightPixels - cardH))
                 p.flags = baseFlags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
@@ -206,34 +182,15 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
                     val chat by (vm?.currentConversation ?: noChat).collectAsState()
                     val st by AgyVoiceCall.state.collectAsState()
                     when (curMode) {
-                        Mode.PANEL -> {
-                            AgyVoiceFloatingPanel(
-                                agentWorking = running && chat?.id == st.conversationId,
-                                onMinimize = { setMode(Mode.MINI) },
-                                onHide = {
-                                    hiddenByUser = true
-                                    scope.launch { hide() }
-                                },
-                                onOpenApp = { openApp() },
-                                onRetry = {
-                                    openPanelForNextCall()
-                                    AgyVoiceCall.retry(a)
-                                }
-                            )
-                        }
                         Mode.MINI -> {
                             AgyVoiceFloatingMiniCard(
                                 agentWorking = running && chat?.id == st.conversationId,
                                 onMinimize = { setMode(Mode.CIRCLE) },
-                                onExpand = { setMode(Mode.PANEL) },
                                 onHide = {
                                     hiddenByUser = true
                                     scope.launch { hide() }
                                 },
-                                onRetry = {
-                                    openPanelForNextCall()
-                                    AgyVoiceCall.retry(a)
-                                },
+                                onRetry = { AgyVoiceCall.retry(a) },
                                 onDrag = { dx, dy -> moveBy(dx, dy) },
                                 onDragEnd = { },
                                 onSize = {
@@ -277,7 +234,6 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
     }
 
     private fun moveBy(dx: Float, dy: Float) {
-        if (_mode.value == Mode.PANEL) return
         val v = view ?: return
         val p = params ?: return
         val screen = (app ?: return).resources.displayMetrics
@@ -306,20 +262,9 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
 
     /** Keeps the circle/mini card on screen (its size is known after it is drawn). */
     private fun placeCircle() {
-        if (_mode.value == Mode.PANEL) return
         val v = view ?: return
         val p = params ?: return
         layout(p)
         runCatching { wm?.updateViewLayout(v, p) }
-    }
-
-    /** "Open" in the panel: the app shows the call; leaving it again shows the circle. */
-    private fun openApp() {
-        val a = app ?: return
-        setExpanded(false)
-        AgyVoiceCall.setMinimized(false)
-        val intent = Intent(a, MainActivity::class.java)
-            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-        runCatching { a.startActivity(intent) }.onFailure { Log.w(TAG, "open app: ${it.message}") }
     }
 }

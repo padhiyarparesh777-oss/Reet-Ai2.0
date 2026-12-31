@@ -827,9 +827,10 @@ object JarvisController {
             if (!last.isNullOrBlank()) msg += L.jarvis.controller.itSaysFirstsentence(firstSentence(last, 160))
         }
         postStatus(L.jarvis.controller.doneTitle(title), explicit = false)
-        if (listening.value || pendingAsk != null) return // never talk over the user
+        // Never auto-speak or auto-open the live mic after a chat reply arrives; user starts voice manually.
+        listenAfterRequested = false
+        expectingReply = false
         addLog("Jarvis", msg)
-        speakOut(msg)
     }
 
     /**

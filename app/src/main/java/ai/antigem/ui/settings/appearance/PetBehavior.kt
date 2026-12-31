@@ -987,11 +987,11 @@ internal fun PetCheckInCard(s: PetSettings, update: PetUpdate) {
             hint = "Skips check-ins at night while you sleep"
         )
         SettingsRule()
-        SettingsSwitch(
-            "Auto Live Call on Check-In",
-            s.autoCallOnCheckIn,
-            { v -> update { it.copy(autoCallOnCheckIn = v) } },
-            hint = "ON: automatically starts a Live Voice Call every check-in"
+        Text(
+            "Check-ins send a quiet notification only — Live Call starts only when you tap or speak.",
+            Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SettingsRule()
         TextButton(
@@ -1216,17 +1216,17 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsSwitch(
-            "Announce Finished Tasks",
+            "Show Bubble When Task Finishes",
             s.autoAnnounceDone,
             { v -> update { it.copy(autoAnnounceDone = v) } },
-            hint = "When an Antigravity/agent task finishes, Reet speaks & pops a bubble"
+            hint = "Shows a quiet text bubble when a task completes (never auto-calls or speaks)"
         )
         SettingsRule()
-        SettingsSwitch(
-            "Auto Live Call on Task Done",
-            s.autoCallOnDone,
-            { v -> update { it.copy(autoCallOnDone = v) } },
-            hint = "Automatically starts a Live Voice Call when a chat task completes"
+        Text(
+            "Live Call is manual only — it starts only when you tap or call it.",
+            Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SettingsRule()
         SettingsGroupLabel("Antigravity Accounts (Pet vs Default App)")
