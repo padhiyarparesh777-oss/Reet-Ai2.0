@@ -189,7 +189,9 @@ private fun statusLine(st: AgyVoiceCall.State, agentWorking: Boolean): String = 
 @Composable
 fun AgyVoiceCallScreen(agentWorking: Boolean, onOpenAgySettings: () -> Unit) {
     val st by AgyVoiceCall.state.collectAsState()
-    if (!st.active || st.minimized) return
+    val bubbleOn by AgyVoicePreferences.bubble.collectAsState()
+    // Top floating call card is hidden when merged into the Pet.
+    if (!st.active || st.minimized || !bubbleOn) return
     val context = LocalContext.current
     val density = androidx.compose.ui.platform.LocalDensity.current
     val haptics = LocalHapticFeedback.current

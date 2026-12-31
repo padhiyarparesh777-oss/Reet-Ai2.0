@@ -114,7 +114,8 @@ object AgyVoiceBubble : LifecycleOwner, SavedStateRegistryOwner {
             setMode(Mode.MINI)
         }
         lastPhase = st.phase
-        if (st.active && on && !appVisible && !hiddenByUser) show() else hide()
+        // Top floating call window is hidden/removed: Live Call controls now live inside the Unified Pet.
+        hide()
     }
 
     private fun setMode(next: Mode) {

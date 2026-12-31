@@ -488,8 +488,9 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
 
         stageWin?.let { w ->
             val callState = ai.antigem.data.voice.AgyVoiceCall.state.value
-            val hasCallCaption = callState.inCall && PetVoiceChat.callCaptionsVisible.value &&
-                callState.lines.any { it.text.isNotBlank() }
+            val hasCallCaption = (callState.inCall && PetVoiceChat.callCaptionsVisible.value &&
+                callState.lines.any { it.text.isNotBlank() }) ||
+                callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED
             val hasVoiceBubble = PetVoiceChat.bubbleText.value.isNotEmpty() || hasCallCaption
             if (s.speechVisible || hasVoiceBubble || particlesAlive(s)) {
                 ses.stageHideJob?.cancel()
@@ -651,7 +652,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 s.jump(160f)
             }
         }
-        LaunchedEffect(voiceBubble, inputOpen, liveSharing, callState.lines.lastOrNull()?.text, callState.inCall, callCaptionsOn) {
+        LaunchedEffect(voiceBubble, inputOpen, liveSharing, callState.lines.lastOrNull()?.text, callState.inCall, callState.phase, callState.error, callCaptionsOn) {
             follow(ses)
         }
         PetAttentionEffects(s, s.tuning.agentReact)
@@ -703,12 +704,16 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
-        val callLine = if (callState.inCall && callCaptionsOn) {
-            callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
-                val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
-                "$who: ${ln.text.take(140)}"
-            }.orEmpty()
-        } else ""
+        val callLine = when {
+            callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED ->
+                callState.error?.ifBlank { "Call failed" } ?: "Call failed"
+            callState.inCall && callCaptionsOn ->
+                callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
+                    val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
+                    "$who: ${ln.text.take(140)}"
+                }.orEmpty()
+            else -> ""
+        }
         val showBubble = callLine.isNotEmpty() || voiceBubble.isNotEmpty() || s.speechVisible || liveSharing
         val rawBubble = when {
             callLine.isNotEmpty() -> callLine
@@ -906,6 +911,9 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     private fun MenuContent(ses: Session) {
         val s = ses.sim
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
+        val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
+        val audioChip = PetVoiceChat.callAudioChip(callState.audioOutput)
         Box(
             Modifier
                 .onSizeChanged { size ->
@@ -947,9 +955,36 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         s.menuOpen = false
                         PetVoiceChat.openTextInput()
                     },
-                    onLiveCall = {
+                    onLiveCall = if (callState.active) null else ({
                         s.menuOpen = false
                         app?.let { PetVoiceChat.startLiveCall(it) }
+                    }),
+                    callActive = callState.active,
+                    callMuted = callState.muted,
+                    callSpeakerEmoji = audioChip.first,
+                    callSpeakerLabel = audioChip.second,
+                    callCaptionsOn = callCaptionsOn,
+                    onToggleCallMute = {
+                        ai.antigem.data.voice.AgyVoiceCall.toggleMute()
+                        s.say(if (!callState.muted) "Mic muted" else "Mic ON", 1.5f, force = true)
+                        follow(ses)
+                    },
+                    onCycleCallAudio = {
+                        PetVoiceChat.cycleCallAudioOutput()?.let { (_, label) ->
+                            s.say("Audio: $label", 1.5f, force = true)
+                            follow(ses)
+                        }
+                    },
+                    onToggleCallCaptions = {
+                        val on = PetVoiceChat.toggleCallCaptions()
+                        s.say(if (on) "Captions ON" else "Captions OFF", 1.5f, force = true)
+                        follow(ses)
+                    },
+                    onEndCall = {
+                        s.menuOpen = false
+                        ai.antigem.data.voice.AgyVoiceCall.end()
+                        s.say("Call ended", 1.5f, force = true)
+                        follow(ses)
                     },
                     screenShareOn = liveSharing,
                     onToggleScreenShare = {
@@ -982,23 +1017,24 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         private val doubleTap = ses.settings.outsideDoubleTap
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private val doubleTapSlop = ViewConfiguration.get(context).scaledDoubleTapSlop
-        private val doubleTapMs = ViewConfiguration.getDoubleTapTimeout().toLong()
+        private val multiTapMs = ViewConfiguration.getDoubleTapTimeout().toLong().coerceAtLeast(280L)
         private var downX = 0f
         private var downY = 0f
         private var lastX = 0f
         private var lastY = 0f
-        private var upX = 0f
-        private var upY = 0f
+        private var lastUpX = 0f
+        private var lastUpY = 0f
         private var dragging = false
         private var longFired = false
-        /** A tap waits [doubleTapMs] for a second one that makes it a double-tap. */
-        private var tapPending = false
-        private var secondTap = false
+        /** Counts consecutive taps (1 = Call ON / Mute, 2 = Drop call, 3 = Open app immediately). */
+        private var tapCount = 0
         private var tracker: VelocityTracker? = null
         private val longPress = Runnable {
             longFired = true
-            secondTap = false
-            if (ses.settings.longPressOpenApp) {
+            tapCount = 0
+            val openApp = ses.settings.longPressOpenApp &&
+                !(ses.settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active)
+            if (openApp) {
                 if (sim.tuning.haptics) {
                     performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 }
@@ -1007,16 +1043,46 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 sim.onLongPress(GLANCE_S)
             }
         }
-        private val singleTap = Runnable {
-            tapPending = false
-            sim.poke()
-            PetVoiceChat.performTapAction(
-                context = context,
-                settings = ses.settings,
-                onNormalReact = { sim.onTap() },
-                onOpenChat = { hopThenOpen(sim, float = false) },
-                onOpenSettings = { openSettings() }
-            )
+        private val flushTaps = Runnable {
+            val count = tapCount
+            tapCount = 0
+            when (count) {
+                1 -> {
+                    sim.poke()
+                    PetVoiceChat.onSingleTap(
+                        context = context,
+                        settings = ses.settings,
+                        onSay = { msg ->
+                            sim.say(msg, 1.5f, force = true)
+                            session?.let { follow(it) }
+                        },
+                        onNormalReact = { sim.onTap() },
+                        onOpenChat = { hopThenOpen(sim, float = false) },
+                        onOpenSettings = { openSettings() }
+                    )
+                }
+                2 -> {
+                    if (sim.tuning.haptics) {
+                        performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                    }
+                    PetVoiceChat.onDoubleTap(
+                        settings = ses.settings,
+                        onSay = { msg ->
+                            sim.say(msg, 1.5f, force = true)
+                            session?.let { follow(it) }
+                        },
+                        onFallback = {
+                            if (ses.settings.liveCallPetControls) {
+                                sim.onDoubleTap()
+                            } else {
+                                val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
+                                if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
+                                else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
+                            }
+                        }
+                    )
+                }
+            }
         }
 
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean = true
@@ -1033,11 +1099,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     lastY = downY
                     dragging = false
                     longFired = false
-                    secondTap = tapPending && hypot(downX - upX, downY - upY) < doubleTapSlop
-                    if (tapPending) {
-                        removeCallbacks(singleTap)
-                        tapPending = false
-                        if (!secondTap) sim.onTap() // too far from the first one: that was a tap of its own
+                    if (tapCount > 0) {
+                        removeCallbacks(flushTaps)
+                        if (hypot(downX - lastUpX, downY - lastUpY) >= doubleTapSlop) {
+                            tapCount = 0
+                            sim.onTap() // too far from previous tap: treat as a fresh sequence
+                        }
                     }
                     tracker?.recycle()
                     tracker = VelocityTracker.obtain()
@@ -1049,8 +1116,9 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     track(e)
                     if (!dragging && hypot(e.rawX - downX, e.rawY - downY) > slop) {
                         dragging = true
-                        secondTap = false
+                        tapCount = 0
                         removeCallbacks(longPress)
+                        removeCallbacks(flushTaps)
                         draggingPet.value = true
                         overTarget.value = isOverTarget(ses, e.rawX, e.rawY)
                         sim.onDragStart()
@@ -1083,29 +1151,20 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                             }
                         }
                         longFired -> Unit
-                        secondTap -> {
-                            secondTap = false
-                            if (ai.antigem.data.voice.AgyVoiceCall.state.value.inCall) {
-                                val on = PetVoiceChat.toggleCallCaptions()
-                                if (sim.tuning.haptics) {
-                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
-                                }
-                                sim.say(if (on) "Live captions ON" else "Live captions OFF", 1.8f, force = true)
-                                session?.let { follow(it) }
-                            } else {
-                                val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
-                                if (sim.tuning.haptics) {
-                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
-                                }
-                                if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
-                                else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
-                            }
-                        }
                         else -> {
-                            tapPending = true
-                            upX = e.rawX
-                            upY = e.rawY
-                            postDelayed(singleTap, doubleTapMs)
+                            tapCount += 1
+                            lastUpX = e.rawX
+                            lastUpY = e.rawY
+                            if (tapCount >= 3) {
+                                tapCount = 0
+                                removeCallbacks(flushTaps)
+                                if (sim.tuning.haptics) {
+                                    performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
+                                }
+                                hopThenOpen(sim, float = false)
+                            } else {
+                                postDelayed(flushTaps, multiTapMs)
+                            }
                         }
                     }
                     dragging = false
@@ -1114,13 +1173,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 }
                 MotionEvent.ACTION_CANCEL -> {
                     removeCallbacks(longPress)
+                    removeCallbacks(flushTaps)
                     if (dragging) {
                         draggingPet.value = false
                         overTarget.value = false
                         sim.onDragEnd(0f, 0f)
                     }
                     dragging = false
-                    secondTap = false
+                    tapCount = 0
                     tracker?.recycle()
                     tracker = null
                 }
@@ -1139,7 +1199,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
 
         override fun onDetachedFromWindow() {
             removeCallbacks(longPress)
-            removeCallbacks(singleTap)
+            removeCallbacks(flushTaps)
             tracker?.recycle()
             tracker = null
             super.onDetachedFromWindow()

@@ -58,7 +58,11 @@ import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -85,8 +89,11 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
@@ -203,6 +210,13 @@ private fun FloatingPet(
 
     val boxSize = (64f * settings.size).dp
     val opacity = settings.opacity
+    val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+    val callCaptionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+    val tapScope = rememberCoroutineScope()
+    var tapCount by remember { mutableIntStateOf(0) }
+    var tapJob by remember { mutableStateOf<Job?>(null) }
+    val multiTapMs = remember(context) { android.view.ViewConfiguration.getDoubleTapTimeout().toLong().coerceAtLeast(280L) }
+    DisposableEffect(Unit) { onDispose { tapJob?.cancel() } }
     Layout(
         modifier = Modifier
             .fillMaxSize()
@@ -221,43 +235,71 @@ private fun FloatingPet(
                 Box(
                     Modifier
                         .matchParentSize()
-                        .pointerInput(sim) {
+                        .pointerInput(sim, settings) {
                             detectTapGestures(
                                 onPress = { at ->
                                     sim.onPress(if (at.x < size.width / 2f) -1 else 1)
                                     tryAwaitRelease()
                                 },
                                 onTap = {
-                                    ai.antigem.ui.components.pet.PetVoiceChat.performTapAction(
-                                        context = context,
-                                        settings = settings,
-                                        onNormalReact = { sim.onTap() },
-                                        onOpenSettings = onOpenSettings
-                                    )
-                                },
-                                onDoubleTap = {
-                                    if (ai.antigem.data.voice.AgyVoiceCall.state.value.inCall) {
-                                        val on = ai.antigem.ui.components.pet.PetVoiceChat.toggleCallCaptions()
-                                        sim.say(if (on) "Live captions ON" else "Live captions OFF", 1.8f, force = true)
-                                    } else if (settings.outsideDoubleTap == PetSettings.TAP_FLOAT) {
+                                    tapJob?.cancel()
+                                    tapCount += 1
+                                    if (tapCount >= 3) {
+                                        tapCount = 0
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                         runCatching {
                                             context.startActivity(
-                                                android.content.Intent(context, ai.antigem.ui.bubble.FloatingChatActivity::class.java).apply {
-                                                    addFlags(
-                                                        android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
-                                                            android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                                            android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                                                            android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
-                                                    )
+                                                android.content.Intent(context, ai.antigem.MainActivity::class.java).apply {
+                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                                                 }
                                             )
                                         }
                                     } else {
-                                        sim.onDoubleTap()
+                                        tapJob = tapScope.launch {
+                                            delay(multiTapMs)
+                                            val count = tapCount
+                                            tapCount = 0
+                                            if (count == 1) {
+                                                ai.antigem.ui.components.pet.PetVoiceChat.onSingleTap(
+                                                    context = context,
+                                                    settings = settings,
+                                                    onSay = { msg -> sim.say(msg, 1.5f, force = true) },
+                                                    onNormalReact = { sim.onTap() },
+                                                    onOpenSettings = onOpenSettings
+                                                )
+                                            } else if (count == 2) {
+                                                ai.antigem.ui.components.pet.PetVoiceChat.onDoubleTap(
+                                                    settings = settings,
+                                                    onSay = { msg -> sim.say(msg, 1.5f, force = true) },
+                                                    onFallback = {
+                                                        if (settings.outsideDoubleTap == PetSettings.TAP_FLOAT) {
+                                                            runCatching {
+                                                                context.startActivity(
+                                                                    android.content.Intent(context, ai.antigem.ui.bubble.FloatingChatActivity::class.java).apply {
+                                                                        addFlags(
+                                                                            android.content.Intent.FLAG_ACTIVITY_NEW_TASK or
+                                                                                android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                                                                android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                                                                                android.content.Intent.FLAG_ACTIVITY_EXCLUDE_FROM_RECENTS
+                                                                        )
+                                                                    }
+                                                                )
+                                                            }
+                                                        } else {
+                                                            sim.onDoubleTap()
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 },
                                 onLongPress = {
-                                    if (settings.longPressOpenApp) {
+                                    tapJob?.cancel()
+                                    tapCount = 0
+                                    val openApp = settings.longPressOpenApp &&
+                                        !(settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active)
+                                    if (openApp) {
                                         runCatching {
                                             context.startActivity(
                                                 android.content.Intent(context, ai.antigem.MainActivity::class.java).apply {
@@ -293,14 +335,16 @@ private fun FloatingPet(
                 )
             }
             val voiceBubble by ai.antigem.ui.components.pet.PetVoiceChat.bubbleText.collectAsState()
-            val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
-            val callCaptionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
-            val callLine = if (callState.inCall && callCaptionsOn) {
-                callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
-                    val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
-                    "$who: ${ln.text.take(140)}"
-                }.orEmpty()
-            } else ""
+            val callLine = when {
+                callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED ->
+                    callState.error?.ifBlank { "Call failed" } ?: "Call failed"
+                callState.inCall && callCaptionsOn ->
+                    callState.lines.lastOrNull { it.text.isNotBlank() }?.let { ln ->
+                        val who = if (ln.role == ai.antigem.data.voice.AgyVoiceCall.Role.USER) "Tittu" else "Reet"
+                        "$who: ${ln.text.take(140)}"
+                    }.orEmpty()
+                else -> ""
+            }
             val activeText = when {
                 callLine.isNotEmpty() -> callLine
                 voiceBubble.isNotEmpty() -> voiceBubble
@@ -321,6 +365,7 @@ private fun FloatingPet(
                 enter = fadeIn() + scaleIn(initialScale = 0.7f, transformOrigin = TransformOrigin(0.5f, 1f)),
                 exit = fadeOut() + scaleOut(targetScale = 0.8f, transformOrigin = TransformOrigin(0.5f, 1f))
             ) {
+                val audioChip = ai.antigem.ui.components.pet.PetVoiceChat.callAudioChip(callState.audioOutput)
                 PetMenu(
                     labels = menuLabels,
                     onDance = sim::dance,
@@ -336,9 +381,32 @@ private fun FloatingPet(
                         sim.menuOpen = false
                         ai.antigem.ui.components.pet.PetVoiceChat.openTextInput()
                     },
-                    onLiveCall = {
+                    onLiveCall = if (callState.active) null else ({
                         sim.menuOpen = false
                         ai.antigem.ui.components.pet.PetVoiceChat.startLiveCall(context, onOpenSettings)
+                    }),
+                    callActive = callState.active,
+                    callMuted = callState.muted,
+                    callSpeakerEmoji = audioChip.first,
+                    callSpeakerLabel = audioChip.second,
+                    callCaptionsOn = callCaptionsOn,
+                    onToggleCallMute = {
+                        ai.antigem.data.voice.AgyVoiceCall.toggleMute()
+                        sim.say(if (!callState.muted) "Mic muted" else "Mic ON", 1.5f, force = true)
+                    },
+                    onCycleCallAudio = {
+                        ai.antigem.ui.components.pet.PetVoiceChat.cycleCallAudioOutput()?.let { (_, label) ->
+                            sim.say("Audio: $label", 1.5f, force = true)
+                        }
+                    },
+                    onToggleCallCaptions = {
+                        val on = ai.antigem.ui.components.pet.PetVoiceChat.toggleCallCaptions()
+                        sim.say(if (on) "Captions ON" else "Captions OFF", 1.5f, force = true)
+                    },
+                    onEndCall = {
+                        sim.menuOpen = false
+                        ai.antigem.data.voice.AgyVoiceCall.end()
+                        sim.say("Call ended", 1.5f, force = true)
                     }
                 )
             }
@@ -579,7 +647,16 @@ internal fun PetMenu(
     onTypeChat: (() -> Unit)? = null,
     onLiveCall: (() -> Unit)? = null,
     screenShareOn: Boolean = false,
-    onToggleScreenShare: (() -> Unit)? = null
+    onToggleScreenShare: (() -> Unit)? = null,
+    callActive: Boolean = false,
+    callMuted: Boolean = false,
+    callSpeakerEmoji: String = "🔊",
+    callSpeakerLabel: String = "Speaker",
+    callCaptionsOn: Boolean = true,
+    onToggleCallMute: (() -> Unit)? = null,
+    onCycleCallAudio: (() -> Unit)? = null,
+    onToggleCallCaptions: (() -> Unit)? = null,
+    onEndCall: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -590,6 +667,22 @@ internal fun PetMenu(
             .padding(4.dp),
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
+        if (callActive) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                onToggleCallMute?.let {
+                    MascotMenuChip(if (callMuted) "🔇" else "🎤", if (callMuted) "Unmute" else "Mute", it, widthDp = 56)
+                }
+                onCycleCallAudio?.let {
+                    MascotMenuChip(callSpeakerEmoji, callSpeakerLabel, it, widthDp = 56)
+                }
+                onToggleCallCaptions?.let {
+                    MascotMenuChip("💬", if (callCaptionsOn) "CC ON" else "CC OFF", it, widthDp = 56)
+                }
+                onEndCall?.let {
+                    MascotMenuChip("📵", "End", it, widthDp = 56)
+                }
+            }
+        }
         if (onOpenChat != null || onFloat != null || onTalk != null || onTypeChat != null || onLiveCall != null || onToggleScreenShare != null) {
             Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
                 onTypeChat?.let { MascotMenuChip("⌨️", "Ask", it) }
@@ -616,10 +709,10 @@ internal fun PetMenu(
 }
 
 @Composable
-private fun MascotMenuChip(emoji: String, label: String, onClick: () -> Unit) {
+private fun MascotMenuChip(emoji: String, label: String, onClick: () -> Unit, widthDp: Int = 74) {
     Column(
         modifier = Modifier
-            .size(width = 74.dp, height = 50.dp)
+            .size(width = widthDp.dp, height = 50.dp)
             .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 4.dp, vertical = 4.dp),

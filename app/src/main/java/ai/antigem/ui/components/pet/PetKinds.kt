@@ -38,7 +38,9 @@ data class PetSettings(
     /** Voice speed (0.7..1.6). */
     val voiceRate: Float = 1.08f,
     /** Single-tap action on the pet (both inside the app and floating outside). */
-    val tapAction: Int = TAP_ACTION_VOICE_CHAT,
+    val tapAction: Int = TAP_ACTION_LIVE_CALL,
+    /** Merge Live Call into the Pet: 1 tap = Call ON (or Mute in call), 2 taps = Drop call, 3 taps = Open app. */
+    val liveCallPetControls: Boolean = true,
     /** Secondary TTS engine: "hi", "en-IN", "openai_custom", or "device". */
     val voiceEngine: String = PetVoiceChat.VOICE_HINDI,
     /** Custom OpenAI-compatible TTS base URL (e.g. https://api.openai.com/v1). */
@@ -173,6 +175,7 @@ data class PetSettings(
         put("voiceControl", voiceControl)
         put("voiceTap", voiceTapTalk)
         put("tapAction", tapAction)
+        put("liveCallPetCtrl", liveCallPetControls)
         put("useJarvis", useJarvisBrain)
         put("autoAnnounce", autoAnnounceDone)
         put("autoCallDone", autoCallOnDone)
@@ -309,7 +312,8 @@ data class PetSettings(
                     customTtsVoice = o.optString("customTtsVoice", "nova").ifBlank { "nova" }.take(64),
                     voiceControl = o.optBoolean("voiceControl", true),
                     voiceTapTalk = o.optBoolean("voiceTap", true),
-                    tapAction = o.optInt("tapAction", TAP_ACTION_VOICE_CHAT).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
+                    tapAction = o.optInt("tapAction", TAP_ACTION_LIVE_CALL).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
+                    liveCallPetControls = o.optBoolean("liveCallPetCtrl", true),
                     useJarvisBrain = o.optBoolean("useJarvis", true),
                     autoAnnounceDone = o.optBoolean("autoAnnounce", false),
                     autoCallOnDone = false,

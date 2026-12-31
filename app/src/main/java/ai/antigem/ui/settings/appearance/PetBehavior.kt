@@ -1547,11 +1547,35 @@ internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
     val selectedVoice by ai.antigem.data.voice.AgyVoicePreferences.voice.collectAsState()
     val selectedLang by ai.antigem.data.voice.AgyVoicePreferences.language.collectAsState()
     val selectedSpeed by ai.antigem.data.voice.AgyVoicePreferences.speed.collectAsState()
+    val speakerOn by ai.antigem.data.voice.AgyVoicePreferences.speaker.collectAsState()
+    val captionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
     val previewPlaying by ai.antigem.data.voice.AgyVoicePreview.playing.collectAsState()
     val voices = ai.antigem.data.voice.AgyVoicePreferences.voices
     val speeds = ai.antigem.data.voice.AgyVoicePreferences.speeds
 
     SettingsCardRow {
+        SettingsGroupLabel("Unified Pet Live Call Controls")
+        SettingsSwitch(
+            "Pet Live Call Gestures (1=Call · 2=End · 3=App)",
+            s.liveCallPetControls,
+            { v -> update { it.copy(liveCallPetControls = v) } },
+            hint = "Top floating call window is hidden. 1 tap: Call ON (or Mute in call) · 2 taps: Drop call · 3 taps: Open app · Long-press in call: Speaker, Mic, Captions & End."
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Start Calls on Speaker",
+            speakerOn,
+            { on -> ai.antigem.data.voice.AgyVoicePreferences.setSpeaker(on) },
+            hint = "Switch Speaker / Earpiece / Bluetooth anytime from the Pet's long-press menu"
+        )
+        SettingsRule()
+        SettingsSwitch(
+            "Show Live Call Captions on Pet",
+            captionsOn,
+            { ai.antigem.ui.components.pet.PetVoiceChat.toggleCallCaptions() },
+            hint = "Shows live call transcript in the Pet's speech bubble"
+        )
+        SettingsRule()
         SettingsGroupLabel("Live Call & Tap Action")
         SettingsChoice(
             "Single-Tap Action",

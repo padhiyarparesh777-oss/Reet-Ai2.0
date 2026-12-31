@@ -200,6 +200,8 @@ class MainActivity : ComponentActivity() {
             }
         })
         ai.antigem.data.voice.AgyVoicePreferences.init(this)
+        // Unified Pet replaces the separate top floating Live Call window (all call controls live inside the Pet)
+        ai.antigem.data.voice.AgyVoicePreferences.setBubble(false)
         ai.antigem.data.voice.VoiceCallLauncher.publishShortcut(this)
         ai.antigem.ui.voice.AgyVoiceBubble.attach(this)
 

@@ -441,11 +441,70 @@ object PetVoiceChat {
         showBubble(if (isMale) "Jarvis ready! Bolo sir." else "Haan Tittu! Reet sun rahi hai.", 2800L)
     }
 
-    /** Double-tap during an active Live Call toggles live captions ON/OFF. */
+    /** Toggles live captions ON/OFF inside the Pet and keeps AgyVoicePreferences in sync. */
     fun toggleCallCaptions(): Boolean {
         val next = !_callCaptionsVisible.value
         _callCaptionsVisible.value = next
+        AgyVoicePreferences.setCaptions(next)
         return next
+    }
+
+    /** Returns (emoji, shortLabel) for the given Live Call audio output. */
+    fun callAudioChip(output: AgyVoiceCall.AudioOutput?): Pair<String, String> = when (output) {
+        AgyVoiceCall.AudioOutput.SPEAKER -> "🔊" to "Speaker"
+        AgyVoiceCall.AudioOutput.BLUETOOTH -> "🎧" to "BT"
+        AgyVoiceCall.AudioOutput.HEADPHONES -> "🎧" to "Phones"
+        AgyVoiceCall.AudioOutput.EARPIECE -> "📱" to "Phone"
+        null -> "🔊" to "Audio"
+    }
+
+    /** Cycles through available Live Call audio outputs (Speaker / Earpiece / Bluetooth / Headphones). */
+    fun cycleCallAudioOutput(): Pair<String, String>? {
+        val st = AgyVoiceCall.state.value
+        if (!st.inCall || st.audioOutputs.isEmpty()) return null
+        val curIdx = st.audioOutputs.indexOf(st.audioOutput)
+        val next = st.audioOutputs[(curIdx + 1) % st.audioOutputs.size]
+        return if (AgyVoiceCall.selectAudioOutput(next)) callAudioChip(next) else null
+    }
+
+    /** Shared tap handler for Pet Live Call controls: 1 tap = Call ON (or Mute during call), 2 taps = Drop call. */
+    fun onSingleTap(
+        context: Context,
+        settings: PetSettings,
+        onSay: (String) -> Unit,
+        onNormalReact: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
+    ) {
+        if (settings.liveCallPetControls) {
+            val st = AgyVoiceCall.state.value
+            if (st.active) {
+                if (st.phase == AgyVoiceCall.Phase.LIVE) {
+                    AgyVoiceCall.toggleMute()
+                    onSay(if (!st.muted) "Mic muted" else "Mic ON")
+                } else {
+                    onSay(if (st.phase == AgyVoiceCall.Phase.FAILED) "Double-tap to close" else "Calling…")
+                }
+            } else {
+                onSay("Calling…")
+                startLiveCall(context, onOpenSettings)
+            }
+            return
+        }
+        performTapAction(context, settings, onNormalReact, onOpenChat, onOpenSettings)
+    }
+
+    fun onDoubleTap(
+        settings: PetSettings,
+        onSay: (String) -> Unit,
+        onFallback: () -> Unit
+    ) {
+        if (settings.liveCallPetControls && AgyVoiceCall.state.value.active) {
+            AgyVoiceCall.end()
+            onSay("Call ended")
+            return
+        }
+        onFallback()
     }
 
     /** Turns on/off dual wake words ("Hey Reet" female + "Hey Jarvis" male) using Jarvis's listener. */

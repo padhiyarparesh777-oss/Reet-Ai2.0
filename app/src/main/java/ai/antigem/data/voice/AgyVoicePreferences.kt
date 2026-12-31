@@ -116,8 +116,8 @@ object AgyVoicePreferences {
         sp?.edit()?.putBoolean("picked", true)?.apply()
     }
 
-    /** The floating small call window over other apps while a call runs (on by default). */
-    private val _bubble = MutableStateFlow(true)
+    /** The floating small call window over other apps while a call runs (off by default; merged into the Pet). */
+    private val _bubble = MutableStateFlow(false)
     val bubble: StateFlow<Boolean> = _bubble.asStateFlow()
 
     fun setBubble(on: Boolean) {
@@ -163,7 +163,7 @@ object AgyVoicePreferences {
         _speaker.value = p.getBoolean("speaker", true)
         _captions.value = p.getBoolean("captions", true)
         _picked.value = p.getBoolean("picked", false)
-        _bubble.value = p.getBoolean("bubble", true)
+        _bubble.value = p.getBoolean("bubble", false)
         _language.value = p.getString("language", LANGUAGE_AUTO)?.takeIf { t -> t == LANGUAGE_AUTO || languages.any { it.first == t } } ?: LANGUAGE_AUTO
     }
 
