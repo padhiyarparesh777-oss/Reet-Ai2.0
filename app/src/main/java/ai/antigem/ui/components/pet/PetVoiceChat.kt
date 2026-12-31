@@ -154,6 +154,7 @@ object PetVoiceChat {
     private var transcriber: AndroidSpeechTranscriber? = null
     private var activeJob: Job? = null
     private var bubbleClearJob: Job? = null
+    @Volatile private var sentAppToolPromptChatId: String? = null
 
     // Free natural TTS HTTP client + active MediaPlayer (guaranteed USAGE_MEDIA loudness!)
     private val httpClient by lazy {
@@ -655,6 +656,7 @@ object PetVoiceChat {
     /** Clears saved pet chat id and custom AI history so the next message starts fresh with the Reet / Tittu persona. */
     fun resetPetChat() {
         prefs?.edit()?.remove(KEY_CHAT_ID)?.remove(KEY_CHAT_AGENT)?.apply()
+        sentAppToolPromptChatId = null
         synchronized(customHistory) { customHistory.clear() }
     }
 
@@ -889,6 +891,14 @@ object PetVoiceChat {
             replyAndSpeak(PetChatAuditor.compactVoiceSummary(), settings)
             return
         }
+        // Direct in-process app control via MCP/Kotlin (NO Accessibility, works from background with 0 LLM latency)
+        if (ctx != null && settings.directAppControl) {
+            val directReply = PetAppControl.tryHandle(ctx, userText, settings)
+            if (directReply != null) {
+                replyAndSpeak(directReply, settings)
+                return
+            }
+        }
         // System-level Android controls (real Clock alarm/timer, torch, volume, brightness, Wi-Fi/BT panels, dialer)
         // Work directly through the Pet even without Accessibility permission!
         if (ctx != null) {
@@ -911,8 +921,13 @@ object PetVoiceChat {
                 return
             }
         }
+        // If user asks about app logs/errors/settings/status/notes/chats while directAppControl is ON,
+        // run our direct in-process MCP tool loop so it works even if Jarvis is off or allowSettingChanges is false.
+        val directAppIntent = settings.directAppControl &&
+            Regex("""\b(setting|settings|log|logs|error|errors|issue|issues|problem|solution|fix|theme|font|bubble|chat|chats|audit|quota|usage|model|models|agent|note|notes|todo|project|file|approval|approvals|permission|permissions|status|health|screen)\b""")
+                .containsMatchIn(lower)
         // If user explicitly picked a dedicated Pet AI backend (not AUTO), honor it directly instead of Jarvis hijacking.
-        if (settings.petAiBackend == AI_AUTO && settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
+        if (!directAppIntent && settings.petAiBackend == AI_AUTO && settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
             val agentReady = ctx != null && ensureJarvisAgent(ctx) != null
             if (agentReady) {
                 if (ctx != null) JarvisVoice.init(ctx)
@@ -1154,16 +1169,31 @@ object PetVoiceChat {
         return Regex("(screen|dikh|padho|read|tap|click|scroll|button|ye kya|kya hai|open|dabao|type|likho)").containsMatchIn(t)
     }
 
-    private fun personaHeader(name: String, allowActions: Boolean): String {
+    private fun personaHeader(name: String, allowActions: Boolean, allowAppControl: Boolean = false): String {
         val base = "Your name is Reet (also known as $name), a cute, warm, playful AI pet buddy living on the user's Android screen. " +
             "Always warmly call the user 'Tittu'. " +
-            "Reply INSTANTLY in natural sweet Hinglish (Roman Hindi + English) in ONLY 1 crisp short sentence (under 15 words). " +
+            "Reply INSTANTLY in natural sweet Hinglish (Roman Hindi + English) in ONLY 1-2 crisp short sentences (no filler). " +
             "No markdown, no code blocks, no emojis overload, because your reply will be spoken out loud."
-        return if (!allowActions) base else {
-            "$base If Tittu asks to control the screen (tap/scroll/back/home/open app/type), append ONE action tag at the very end like: " +
-                "[[ACTION:{\"name\":\"android_tap\",\"args\":{\"element_id\":\"e5\"}}]] or android_scroll / android_global_action / android_launch_app / android_type_text."
+        return buildString {
+            append(base)
+            if (allowAppControl) {
+                append("\n\n")
+                append(PetAppControl.toolPrompt())
+            }
+            if (allowActions) {
+                append("\nIf Tittu asks to control an external phone screen (tap/scroll/back/home/open external app/type), append ONE action tag at the end like: ")
+                append("[[ACTION:{\"name\":\"android_tap\",\"args\":{\"element_id\":\"e5\"}}]] or android_scroll / android_global_action / android_launch_app / android_type_text.")
+            }
         }
     }
+
+    private val appToolRegex = Regex("""\[\[APP_TOOL:(\{.*?\})\]\]""", RegexOption.DOT_MATCHES_ALL)
+    private val screenActionRegex = Regex("""\[\[ACTION:(\{.*?\})\]\]""", RegexOption.DOT_MATCHES_ALL)
+
+    private fun stripControlTags(raw: String): String = raw
+        .replace(appToolRegex, "")
+        .replace(screenActionRegex, "")
+        .trim()
 
     private suspend fun askAgentAndReply(userText: String, settings: PetSettings) {
         val name = settings.displayName()
@@ -1184,6 +1214,10 @@ object PetVoiceChat {
         }
 
         val canControl = settings.voiceControl && AndroidAutomation.isServiceRunning()
+        val canDirectApp = settings.directAppControl && JarvisController.isAttached
+        val appContext = if (canDirectApp) {
+            "\nLive app state: ${PetAppControl.liveContext(ctx)}"
+        } else ""
         val phoneAwareness = if (settings.liveScreenWatch) {
             "\nPhone context: ${PetPhoneContext.compactSummary(ctx, settings)}"
         } else if (settings.tittuProfile.isNotBlank()) {
@@ -1201,29 +1235,56 @@ object PetVoiceChat {
             else -> ""
         }
 
-        val fullPrompt = userText + phoneAwareness + screenNote
-        val rawReply = runCatching {
-            withContext(Dispatchers.IO) {
-                if (useCustom) {
-                    callCustomOpenAi(
-                        ctx,
-                        fullPrompt,
-                        settings,
-                        useHistory = true,
-                        systemOverride = personaHeader(name, canControl)
-                    )
-                } else {
-                    sendAndAwaitReply(ctx, vm!!, agent!!, name, fullPrompt, canControl)
+        var outgoingPrompt = userText + appContext + phoneAwareness + screenNote
+        var rawReply = ""
+        val maxRounds = if (canDirectApp) 4 else 1
+
+        for (round in 0 until maxRounds) {
+            if (round > 0) showBubble("App check/update kar rahi hoon... ⚙️")
+            rawReply = runCatching {
+                withContext(Dispatchers.IO) {
+                    if (useCustom) {
+                        callCustomOpenAi(
+                            ctx,
+                            outgoingPrompt,
+                            settings,
+                            useHistory = true,
+                            systemOverride = personaHeader(name, canControl, canDirectApp)
+                        )
+                    } else {
+                        sendAndAwaitReply(ctx, vm!!, agent!!, name, outgoingPrompt, canControl, canDirectApp)
+                    }
                 }
+            }.getOrElse { e ->
+                Log.w(TAG, "Pet AI error: ${e.message}")
+                "Oops, abhi connect nahi ho paya! Settings mein AI check karo."
             }
-        }.getOrElse { e ->
-            Log.w(TAG, "Pet AI error: ${e.message}")
-            "Oops, abhi connect nahi ho paya! Settings mein AI check karo."
+
+            if (!canDirectApp) break
+            val toolMatches = appToolRegex.findAll(rawReply).toList()
+            if (toolMatches.isEmpty() || round == maxRounds - 1) break
+
+            val results = mutableListOf<String>()
+            for (m in toolMatches.take(5)) {
+                val callJson = runCatching { JSONObject(m.groupValues[1]) }.getOrNull() ?: continue
+                val toolName = callJson.optString("name").trim()
+                if (toolName.isEmpty()) continue
+                val toolArgs = callJson.optJSONObject("args") ?: JSONObject()
+                showBubble("⚙️ $toolName")
+                val res = withContext(Dispatchers.IO) { PetAppControl.executeTool(ctx, toolName, toolArgs) }
+                results.add("[$toolName] => ${res.take(2200)}")
+            }
+            if (results.isEmpty()) break
+            outgoingPrompt = buildString {
+                append("Tool results from Reet2.0 background MCP:\n")
+                append(results.joinToString("\n\n"))
+                append("\n\nNow either call another [[APP_TOOL:...]] if needed to finish the task, OR give Tittu a crisp 1-2 sentence sweet Hinglish answer with the exact solution/confirmation (no tool tags, no markdown).")
+            }
         }
 
-        // Parse & run optional [[ACTION:{...}]] returned by AI
-        val actionMatch = Regex("""\[\[ACTION:(\{.*?\})\]\]""", RegexOption.DOT_MATCHES_ALL).find(rawReply)
-        val cleanReply = rawReply.replace(Regex("""\[\[ACTION:\{.*?\}\]\]""", RegexOption.DOT_MATCHES_ALL), "").trim()
+        // Parse & run optional [[ACTION:{...}]] returned by AI (external phone screen Accessibility)
+        val actionMatch = screenActionRegex.find(rawReply)
+        val cleanReply = stripControlTags(rawReply)
         if (canControl && actionMatch != null) {
             runCatching {
                 val obj = JSONObject(actionMatch.groupValues[1])
@@ -1244,17 +1305,22 @@ object PetVoiceChat {
         agent: AgentKind,
         name: String,
         userText: String,
-        allowActions: Boolean
+        allowActions: Boolean,
+        allowAppControl: Boolean = false
     ): String {
         val appCtx = ctx.applicationContext as Application
         val sp = prefs
         val savedAgent = sp?.getString(KEY_CHAT_AGENT, null)
         var chatId = if (savedAgent == agent.name) sp.getString(KEY_CHAT_ID, null).orEmpty() else ""
         val isNewChat = chatId.isBlank()
-        val outgoing = if (isNewChat) {
-            PromptExpansion.hidden(personaHeader(name, allowActions)) + PromptExpansion.expand(userText)
-        } else {
-            PromptExpansion.expand(userText)
+        val needsToolPrompt = allowAppControl && !isNewChat && sentAppToolPromptChatId != chatId
+        val outgoing = when {
+            isNewChat -> PromptExpansion.hidden(personaHeader(name, allowActions, allowAppControl)) + PromptExpansion.expand(userText)
+            needsToolPrompt -> PromptExpansion.hidden(PetAppControl.toolPrompt()) + PromptExpansion.expand(userText)
+            else -> PromptExpansion.expand(userText)
+        }
+        if (allowAppControl && !isNewChat && chatId.isNotBlank()) {
+            sentAppToolPromptChatId = chatId
         }
 
         when (agent) {
@@ -1270,6 +1336,7 @@ object PetVoiceChat {
                     hub.startCascade(chatId, enum, if (ws.startsWith("file://")) ws else "file://$ws").getOrThrow()
                     vm.agyBackend.rememberChatModel(chatId, chosen)
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
+                    if (allowAppControl) sentAppToolPromptChatId = chatId
                     0
                 } else {
                     countAssistantMsgsAgy(chatId)
@@ -1286,6 +1353,7 @@ object PetVoiceChat {
                     JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.CLAUDE && it.isNotBlank() }
                         ?.let { b.selectModel(it) }
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
+                    if (allowAppControl) sentAppToolPromptChatId = chatId
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
                     delay(500)
@@ -1308,6 +1376,7 @@ object PetVoiceChat {
                     JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.OPENCODE && it.isNotBlank() }
                         ?.let { b.selectModel(it) }
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
+                    if (allowAppControl) sentAppToolPromptChatId = chatId
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
                     delay(500)
@@ -1327,6 +1396,7 @@ object PetVoiceChat {
                     val model = JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.CODEX && it.isNotBlank() }
                     chatId = b.createChatNow(null, model)
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
+                    if (allowAppControl) sentAppToolPromptChatId = chatId
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
                     delay(500)
@@ -1346,6 +1416,7 @@ object PetVoiceChat {
                     val model = JarvisPreferences.modelId.value.takeIf { JarvisPreferences.agentKind == AgentKind.DSH && it.isNotBlank() }
                     chatId = b.createChatNow(null, model)
                     sp?.edit()?.putString(KEY_CHAT_ID, chatId)?.putString(KEY_CHAT_AGENT, agent.name)?.apply()
+                    if (allowAppControl) sentAppToolPromptChatId = chatId
                 } else if (b.currentConversation.value?.id != chatId) {
                     b.selectConversation(chatId)
                     delay(500)

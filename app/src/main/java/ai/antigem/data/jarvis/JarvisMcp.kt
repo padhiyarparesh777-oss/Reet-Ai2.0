@@ -425,14 +425,26 @@ object JarvisMcp {
 
     // ---------------- dispatcher
 
-    suspend fun call(context: Context, name: String, args: JSONObject): JSONObject {
+    /** External MCP entry point (/jarvis). */
+    suspend fun call(context: Context, name: String, args: JSONObject): JSONObject =
+        dispatch(context, name, args, fromPet = false)
+
+    /**
+     * Direct in-process entry point for the unified Pet (no Accessibility, no HTTP, works even if Jarvis floating is off).
+     * Still enforces lock-screen safety, read-only settings, hands-free opt-in, permission-mode confirm, and delete confirm.
+     */
+    internal suspend fun callDirect(context: Context, name: String, args: JSONObject): JSONObject =
+        dispatch(context, name, args, fromPet = true)
+
+    private suspend fun dispatch(context: Context, name: String, args: JSONObject, fromPet: Boolean): JSONObject {
         if (!JarvisController.isAttached) return error("The app is still starting. Try again in a moment.")
-        if (!JarvisPreferences.enabled.value) return error("Jarvis is turned off. The user can turn it on in Settings → Jarvis.")
+        if (!fromPet && !JarvisPreferences.enabled.value) return error("Jarvis is turned off. The user can turn it on in Settings → Jarvis.")
         JarvisController.onToolCall(name)
         // which Jarvis chat is calling: the voice chat, or one of the Jarvis text chats (their status shows on their own strip)
         val session = args.optString("_mcp_session").ifBlank { null }
         args.remove("_mcp_session")
-        var who = JarvisManagers.resolveCaller(args.optString("manager_id").ifBlank { null }, session)
+        var who = if (fromPet) JarvisManagers.Caller(JarvisManagers.VOICE, true)
+            else JarvisManagers.resolveCaller(args.optString("manager_id").ifBlank { null }, session)
         // never act for the wrong Jarvis chat: when it is not certain who calls, ask for the manager_id
         if (!who.sure && name in ACTING) return error(NEED_ID)
         if (!who.sure && (name == "jarvis_speak" || name == "jarvis_ask")) {
@@ -443,7 +455,9 @@ object JarvisMcp {
         val textChat = caller != JarvisManagers.VOICE
         // the voice chat only talks while the phone is locked (anyone holding it can talk to Jarvis)
         if (!textChat && name !in TALK_ONLY && JarvisController.phoneLocked()) return error(LOCKED)
-        friendlyStatus(name, args)?.let { if (textChat) JarvisManagers.setStatus(caller, it) else JarvisController.postStatus(it, explicit = false) }
+        if (!fromPet) {
+            friendlyStatus(name, args)?.let { if (textChat) JarvisManagers.setStatus(caller, it) else JarvisController.postStatus(it, explicit = false) }
+        }
         return try {
             when (name) {
                 "jarvis_speak" -> {
@@ -629,7 +643,7 @@ object JarvisMcp {
                     text("Permission mode is now $mode.")
                 }
                 "jarvis_get_setting" -> getSetting(args)
-                "jarvis_set_setting" -> setSetting(args)
+                "jarvis_set_setting" -> setSetting(args, allowAppSettings = fromPet)
                 "jarvis_list_permissions" -> listPermissions(caller)
                 "jarvis_resolve_permission" -> text(
                     JarvisController.resolve(
@@ -1685,13 +1699,13 @@ object JarvisMcp {
         })
     }
 
-    private suspend fun setSetting(args: JSONObject): JSONObject {
+    private suspend fun setSetting(args: JSONObject, allowAppSettings: Boolean = false): JSONObject {
         val key = args.optString("key").trim().lowercase()
         val v = args.optString("value").trim()
         val s = settings.firstOrNull { it.key == key } ?: return error("Unknown setting. Known: ${settings.filter { !it.readOnly }.joinToString { it.key }}")
         val setter = s.set
         if (s.readOnly || setter == null) return error("$key can only be changed by the user in Settings → Jarvis. Offer to open it (jarvis_open_settings section=jarvis).")
-        if (!s.own && !JarvisPreferences.allowSettingChanges.value) {
+        if (!s.own && !allowAppSettings && !JarvisPreferences.allowSettingChanges.value) {
             return error("The user has not allowed Jarvis to change app settings. They can allow it in Settings → Jarvis → Approvals (\"Let Jarvis change app settings\"), or change it themselves in Settings → Themes.")
         }
         setter(v)?.let { return error("$key: $it") }

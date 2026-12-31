@@ -1408,6 +1408,7 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
     val wakeOn by ai.antigem.data.jarvis.JarvisPreferences.hotword.state.collectAsState()
     val wakePhrase by ai.antigem.data.jarvis.JarvisPreferences.wakePhrase.state.collectAsState()
     val callCaptions by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+    val recentDirectActions by ai.antigem.ui.components.pet.PetAppControl.recentActions.collectAsState()
     var switchStatus by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
@@ -1421,6 +1422,39 @@ internal fun PetAccountsAndJarvisCard(s: PetSettings, update: PetUpdate) {
 
     SettingsCardRow {
         SettingsGroupLabel("Jarvis Brain, Dual Wake Words & Task Alerts")
+        SettingsSwitch(
+            "Direct App Control (In-Process MCP)",
+            s.directAppControl,
+            { v -> update { it.copy(directAppControl = v) } },
+            hint = "NO Accessibility needed: Pet reads chat logs, diagnoses errors, changes settings, switches screens/themes/notes & controls the app from background"
+        )
+        if (s.directAppControl && recentDirectActions.isNotEmpty()) {
+            Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)) {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        "Recent background actions",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    TextButton(onClick = { ai.antigem.ui.components.pet.PetAppControl.clearHistory() }) {
+                        Text("Clear")
+                    }
+                }
+                recentDirectActions.take(5).forEach { act ->
+                    Text(
+                        "${if (act.ok) "✓" else "✗"} ${act.time} • ${act.tool}: ${act.summary}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (act.ok) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        maxLines = 2
+                    )
+                }
+            }
+        }
+        SettingsRule()
         SettingsSwitch(
             "Connect All Jarvis Functions to Pet",
             s.useJarvisBrain,

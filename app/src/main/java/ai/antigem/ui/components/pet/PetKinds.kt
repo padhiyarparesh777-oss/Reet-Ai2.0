@@ -55,6 +55,8 @@ data class PetSettings(
     val voiceTapTalk: Boolean = true,
     /** Connect all Jarvis tools/brain directly to the pet when Jarvis is enabled. */
     val useJarvisBrain: Boolean = true,
+    /** Direct in-process app control via MCP (no Accessibility): read chat logs, diagnose errors, change settings & navigate in background. */
+    val directAppControl: Boolean = true,
     /** Show a text bubble + speak with Pet TTS (Fish Audio S3 Pro / Read Aloud) when a main chat task finishes. */
     val autoAnnounceDone: Boolean = true,
     /** Disabled: Live Voice Calls only start when the user explicitly taps or invokes voice. */
@@ -177,6 +179,7 @@ data class PetSettings(
         put("tapAction", tapAction)
         put("liveCallPetCtrl", liveCallPetControls)
         put("useJarvis", useJarvisBrain)
+        put("directAppCtrl", directAppControl)
         put("autoAnnounce", autoAnnounceDone)
         put("autoCallDone", autoCallOnDone)
         put("petAcc", petAgyAccount)
@@ -322,6 +325,7 @@ data class PetSettings(
                     tapAction = o.optInt("tapAction", TAP_ACTION_LIVE_CALL).coerceIn(TAP_ACTION_REACT, TAP_ACTION_JARVIS),
                     liveCallPetControls = o.optBoolean("liveCallPetCtrl", true),
                     useJarvisBrain = o.optBoolean("useJarvis", true),
+                    directAppControl = o.optBoolean("directAppCtrl", true),
                     autoAnnounceDone = o.optBoolean("autoAnnounce", true),
                     autoCallOnDone = false,
                     petAgyAccount = o.optString("petAcc", "").take(120),
