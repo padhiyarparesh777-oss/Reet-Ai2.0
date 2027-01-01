@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import java.io.File
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicLong
@@ -117,14 +118,40 @@ object DevTeamOrchestrator {
         }
     }
 
+    fun leaderAgentKind(cfg: DevTeamConfig = _config.value): AgentKind =
+        AgentKind.entries.firstOrNull { it != AgentKind.LOCAL && it.name.equals(cfg.leaderAgent, true) }
+            ?: AgentKind.OPENCODE
+
+    fun executorAgentKind(cfg: DevTeamConfig = _config.value): AgentKind =
+        AgentKind.entries.firstOrNull { it != AgentKind.LOCAL && it.name.equals(cfg.executorAgent, true) }
+            ?: AgentKind.AGY
+
+    fun enabledAgentOptions(): List<AgentKind> =
+        if (!c.attached) listOf(AgentKind.OPENCODE, AgentKind.AGY)
+        else c.vm.enabledAgents.value.filter { it != AgentKind.LOCAL }.ifEmpty { listOf(AgentKind.OPENCODE, AgentKind.AGY) }
+
+    fun setLeaderAgent(agent: AgentKind) {
+        if (agent == AgentKind.LOCAL) return
+        updateConfig(_config.value.copy(leaderAgent = agent.name))
+    }
+
+    fun setExecutorAgent(agent: AgentKind) {
+        if (agent == AgentKind.LOCAL) return
+        updateConfig(_config.value.copy(executorAgent = agent.name))
+    }
+
+    fun setRouteChatbox(enabled: Boolean) {
+        updateConfig(_config.value.copy(routeChatboxToDevTeam = enabled))
+    }
+
     fun resolveWorkspace(explicit: String? = null): String {
         val cfg = _config.value
         val active = runCatching { IdeDaemonManager.activeProject.value?.path }.getOrNull()
-        val fallback = runCatching { LocalEnvironmentManager.getHomeDir(c.app).absolutePath }.getOrDefault("")
+        // Never silently fall back to the whole home directory: the executor gets write access to the workspace.
         return explicit?.takeIf { it.isNotBlank() }
             ?: active?.takeIf { it.isNotBlank() }
             ?: cfg.defaultWorkspace.takeIf { it.isNotBlank() }
-            ?: fallback
+            ?: ""
     }
 
     // ------------------------------------------------------------------ public controls
@@ -136,6 +163,15 @@ object DevTeamOrchestrator {
         require(clean.isNotEmpty()) { "Development request cannot be empty" }
         val cfg = _config.value
         val ws = resolveWorkspace(workspacePath)
+        require(ws.isNotBlank()) { "No project workspace selected. Open a project or set the Dev Team workspace in Settings → Teams → Autonomous Dev Team." }
+        require(File(ws).isDirectory) { "Workspace does not exist or is not a folder: $ws" }
+        // One active writer per workspace. Two runs editing the same tree concurrently would corrupt each other's
+        // work; the dashboard offers Pause/Resume or Cancel, or wait for task #N to finish first.
+        val wsKey = runCatching { File(ws).canonicalPath }.getOrDefault(ws).trimEnd('/')
+        _history.value.firstOrNull { !it.isTerminal && runCatching { File(it.workspacePath).canonicalPath }.getOrDefault(it.workspacePath).trimEnd('/') == wsKey }
+            ?.let { active -> error("Task #${active.taskNum} is already running in this workspace. Wait for it, or pause/cancel it first.") }
+        if (cfg.autoProvisionMembers) runCatching { ensureDevTeamMembers() }
+        val leaderAgent = leaderAgentKind(cfg)
         val runId = "dev_" + UUID.randomUUID().toString().replace("-", "").take(10)
         val taskNum = (_history.value.maxOfOrNull { it.taskNum } ?: 0) + 1
         var run = DevTaskRecord(
@@ -145,7 +181,7 @@ object DevTeamOrchestrator {
             workspacePath = ws,
             chatId = chatId,
             stage = DevStage.ANALYZING,
-            activeAgent = AgentKind.OPENCODE.name,
+            activeAgent = leaderAgent.name,
             activeRole = DevRole.ANALYSIS.name,
             maxRetries = cfg.maxCorrectionRetries,
             startedAt = System.currentTimeMillis(),
@@ -255,25 +291,27 @@ object DevTeamOrchestrator {
 
     private suspend fun executePipeline(runId: String, userRequest: String, workspacePath: String, chatId: String?) {
         val cfg = _config.value
+        val leader = leaderAgentKind(cfg)
+        val executor = executorAgentKind(cfg)
         var run = findRun(runId) ?: return
         try {
             // Check availability upfront before wasting turns
-            val ocReachable = DevModelRouter.isAgentReachable(c.vm, AgentKind.OPENCODE)
-            val agyReachable = DevModelRouter.isAgentReachable(c.vm, AgentKind.AGY)
-            if (!ocReachable) {
-                run = appendLog(run, "WARN", "OPENCODE", "", "OpenCode is ${DevModelRouter.agentStatusLabel(c.vm, AgentKind.OPENCODE)}. Will try available fallback where possible.")
+            val leaderReachable = DevModelRouter.isAgentReachable(c.vm, leader)
+            val execReachable = DevModelRouter.isAgentReachable(c.vm, executor)
+            if (!leaderReachable) {
+                run = appendLog(run, "WARN", leader.name, "", "${leader.label()} is ${DevModelRouter.agentStatusLabel(c.vm, leader)}. Will try available fallback where possible.")
             }
-            if (!agyReachable) {
-                error("Antigravity executor is ${DevModelRouter.agentStatusLabel(c.vm, AgentKind.AGY)}. Ensure Antigravity is enabled and online.")
+            if (!execReachable) {
+                error("${executor.label()} executor is ${DevModelRouter.agentStatusLabel(c.vm, executor)}. Ensure it is enabled and online.")
             }
             persist(run)
 
-            // 1. ANALYZING (OpenCode)
+            // 1. ANALYZING (Leader)
             run = awaitIfPaused(runId, run)
-            run = setStage(run, DevStage.ANALYZING, AgentKind.OPENCODE.name, DevRole.ANALYSIS)
+            run = setStage(run, DevStage.ANALYZING, leader.name, DevRole.ANALYSIS)
             DevVoiceReporter.speakProgress("Analyzing request started.", cfg)
             val analysisPrompt = buildString {
-                appendLine("You are the AI Team Leader (OpenCode) for Reet AI 2.0 Autonomous Development Team.")
+                appendLine("You are the AI Team Leader (${leader.label()}) for Reet AI 2.0 Autonomous Development Team.")
                 appendLine("Analyze this user development request thoroughly. Do NOT modify files.")
                 appendLine("Return concise sections: SUMMARY, SCOPE, RISKS, KEY_QUESTIONS_OR_ASSUMPTIONS.")
                 appendLine()
@@ -281,7 +319,7 @@ object DevTeamOrchestrator {
                 appendLine("User request:")
                 appendLine(userRequest)
             }
-            val analysisRes = runRoleTurn(runId, AgentKind.OPENCODE, DevRole.ANALYSIS, workspacePath, Access.READ, analysisPrompt, cfg)
+            val analysisRes = runRoleTurn(runId, leader, DevRole.ANALYSIS, workspacePath, Access.READ, analysisPrompt, cfg)
             run = findRun(runId) ?: run
             run = run.copy(
                 analysisSummary = analysisRes.text.take(4_000),
@@ -303,11 +341,11 @@ object DevTeamOrchestrator {
             )
             persist(run)
 
-            // 3. PLANNING (OpenCode)
+            // 3. PLANNING (Leader)
             run = awaitIfPaused(runId, run)
-            run = setStage(run, DevStage.PLANNING, AgentKind.OPENCODE.name, DevRole.PLANNING)
+            run = setStage(run, DevStage.PLANNING, leader.name, DevRole.PLANNING)
             val planPrompt = buildString {
-                appendLine("You are the AI Team Leader & Architect (OpenCode). Do NOT modify files.")
+                appendLine("You are the AI Team Leader & Architect (${leader.label()}). Do NOT modify files.")
                 appendLine("Create a minimal, safe technical plan that preserves existing working code and follows repository conventions.")
                 appendLine("Return sections: APPROACH, FILES_TO_CHANGE, DEPENDENCIES, EDGE_CASES, VERIFICATION_PLAN.")
                 appendLine()
@@ -319,7 +357,7 @@ object DevTeamOrchestrator {
                 if (snapshot.suggestedTestCommand != null) appendLine("Detected test cmd: ${snapshot.suggestedTestCommand}")
                 if (snapshot.suggestedBuildCommand != null) appendLine("Detected build cmd: ${snapshot.suggestedBuildCommand}")
             }
-            val planRes = runRoleTurn(runId, AgentKind.OPENCODE, DevRole.PLANNING, workspacePath, Access.READ, planPrompt, cfg)
+            val planRes = runRoleTurn(runId, leader, DevRole.PLANNING, workspacePath, Access.READ, planPrompt, cfg)
             run = findRun(runId) ?: run
             run = run.copy(planSummary = planRes.text.take(5_000), currentModel = planRes.model, fallbackNote = planRes.fallbackNote)
             run = appendLog(run, "OK", planRes.agent.name, planRes.model, "Technical plan ready.")
@@ -340,19 +378,19 @@ object DevTeamOrchestrator {
                 }
             }
 
-            // 4. IMPROVING_PROMPT (OpenCode as Prompt Engineer)
+            // 4. IMPROVING_PROMPT (Leader as Prompt Engineer)
             run = awaitIfPaused(runId, run)
-            run = setStage(run, DevStage.IMPROVING_PROMPT, AgentKind.OPENCODE.name, DevRole.PROMPT_ENGINEERING)
+            run = setStage(run, DevStage.IMPROVING_PROMPT, leader.name, DevRole.PROMPT_ENGINEERING)
             val specPrompt = buildString {
-                appendLine("You are a senior Prompt Engineer (OpenCode). Do NOT edit files.")
-                appendLine("Rewrite the user's request into a crystal-clear, executable technical specification for Antigravity (the Code Executor).")
+                appendLine("You are a senior Prompt Engineer (${leader.label()}). Do NOT edit files.")
+                appendLine("Rewrite the user's request into a crystal-clear, executable technical specification for ${executor.label()} (the Code Executor).")
                 appendLine("Preserve existing working behavior. Be concrete: exact file paths, function/class changes, edge cases, safety constraints, and acceptance checks.")
                 appendLine()
                 appendLine("Original request:\n$userRequest")
                 appendLine()
                 appendLine("Technical plan:\n${run.planSummary.take(4_000)}")
             }
-            val specRes = runRoleTurn(runId, AgentKind.OPENCODE, DevRole.PROMPT_ENGINEERING, workspacePath, Access.READ, specPrompt, cfg)
+            val specRes = runRoleTurn(runId, leader, DevRole.PROMPT_ENGINEERING, workspacePath, Access.READ, specPrompt, cfg)
             run = findRun(runId) ?: run
             run = run.copy(improvedPrompt = specRes.text.take(6_000), currentModel = specRes.model, fallbackNote = specRes.fallbackNote)
             run = appendLog(run, "OK", specRes.agent.name, specRes.model, "Improved implementation specification ready for Antigravity.")
@@ -385,7 +423,7 @@ object DevTeamOrchestrator {
 
                 // Check & claim planned file locks to detect concurrent edits
                 val targetHints = extractMentionedPaths(currentSpec, snapshot.topFiles)
-                val conflicts = DevWorkspaceGuard.claimFiles(runId, AgentKind.AGY.name, targetHints)
+                val conflicts = DevWorkspaceGuard.claimFiles(runId, executor.name, targetHints)
                 _activeConflicts.value = DevWorkspaceGuard.activeConflicts()
                 if (conflicts.isNotEmpty()) {
                     val desc = conflicts.joinToString { "${it.path} (${it.heldByAgent} on ${it.heldByRunId.take(8)})" }
@@ -393,11 +431,11 @@ object DevTeamOrchestrator {
                     persist(run)
                 }
 
-                // 5. IMPLEMENTING (Antigravity)
-                run = setStage(run, DevStage.IMPLEMENTING, AgentKind.AGY.name, DevRole.IMPLEMENTATION)
-                DevVoiceReporter.speakProgress("Antigravity implementation iteration $iteration started.", cfg)
+                // 5. IMPLEMENTING (Executor)
+                run = setStage(run, DevStage.IMPLEMENTING, executor.name, DevRole.IMPLEMENTATION)
+                DevVoiceReporter.speakProgress("${executor.label()} implementation iteration $iteration started.", cfg)
                 val implPrompt = buildString {
-                    appendLine("You are Antigravity, the primary Code Executor in Reet AI 2.0 Autonomous Development Team.")
+                    appendLine("You are ${executor.label()}, the primary Code Executor in Reet AI 2.0 Autonomous Development Team.")
                     appendLine("Workspace: $workspacePath")
                     appendLine("Follow existing architecture and conventions. Do NOT blindly rewrite working code.")
                     appendLine("NEVER perform destructive commands, production deploys, or expose credentials without explicit approval.")
@@ -409,7 +447,7 @@ object DevTeamOrchestrator {
                     appendLine("IMPLEMENTATION SPECIFICATION (Iteration $iteration/$maxIter):")
                     appendLine(currentSpec)
                 }
-                val implRes = runRoleTurn(runId, AgentKind.AGY, DevRole.IMPLEMENTATION, workspacePath, Access.EDIT, implPrompt, cfg)
+                val implRes = runRoleTurn(runId, executor, DevRole.IMPLEMENTATION, workspacePath, Access.EDIT, implPrompt, cfg)
                 val afterGitFiles = DevWorkspaceGuard.gitStatusFiles(workspacePath)
                 val newlyChanged = (afterGitFiles - baselineGitFiles + implRes.editedFiles).filter { it.isNotBlank() }.distinct()
                 val diffSnippet = DevWorkspaceGuard.gitDiffSnippet(workspacePath)
@@ -432,12 +470,12 @@ object DevTeamOrchestrator {
                 )
                 persist(run)
 
-                // 6. AUDITING (OpenCode)
+                // 6. AUDITING (Leader)
                 run = awaitIfPaused(runId, run)
-                run = setStage(run, DevStage.AUDITING, AgentKind.OPENCODE.name, DevRole.CODE_REVIEW)
+                run = setStage(run, DevStage.AUDITING, leader.name, DevRole.CODE_REVIEW)
                 val auditPrompt = buildString {
-                    appendLine("You are the Code Auditor & Reviewer (OpenCode). Do NOT modify files.")
-                    appendLine("Audit Antigravity's changes against the user's request and specification.")
+                    appendLine("You are the Code Auditor & Reviewer (${leader.label()}). Do NOT modify files.")
+                    appendLine("Audit ${executor.label()}'s changes against the user's request and specification.")
                     appendLine("Check for: bugs, regressions, missing imports/wiring, security flaws, credential leaks, and broken existing behavior.")
                     appendLine("Start your reply strictly with either:")
                     appendLine("VERDICT: PASS")
@@ -447,13 +485,13 @@ object DevTeamOrchestrator {
                     appendLine()
                     appendLine("User request: $userRequest")
                     appendLine("Modified files: ${run.filesModified.joinToString().ifBlank { "none detected" }}")
-                    appendLine("Antigravity summary:\n${implRes.text.take(3_000)}")
+                    appendLine("Executor summary:\n${implRes.text.take(3_000)}")
                     if (diffSnippet.isNotBlank()) {
                         appendLine()
                         appendLine("Actual git diff:\n${diffSnippet.take(5_500)}")
                     }
                 }
-                val auditRes = runRoleTurn(runId, AgentKind.OPENCODE, DevRole.CODE_REVIEW, workspacePath, Access.READ, auditPrompt, cfg)
+                val auditRes = runRoleTurn(runId, leader, DevRole.CODE_REVIEW, workspacePath, Access.READ, auditPrompt, cfg)
                 val parsedVerdict = parseAuditVerdict(auditRes.text)
                 lastAuditPass = parsedVerdict.first
                 run = findRun(runId) ?: run
@@ -498,12 +536,12 @@ object DevTeamOrchestrator {
                     break
                 }
 
-                // 8. CORRECTING (OpenCode generates targeted fix instructions)
+                // 8. CORRECTING (Leader generates targeted fix instructions)
                 run = awaitIfPaused(runId, run)
-                run = setStage(run, DevStage.CORRECTING, AgentKind.OPENCODE.name, DevRole.DEBUGGING)
+                run = setStage(run, DevStage.CORRECTING, leader.name, DevRole.DEBUGGING)
                 val fixPrompt = buildString {
-                    appendLine("You are the Lead Debugger (OpenCode). Do NOT edit files.")
-                    appendLine("Generate focused, exact correction instructions for Antigravity to fix ONLY the issues and/or failing verification checks below.")
+                    appendLine("You are the Lead Debugger (${leader.label()}). Do NOT edit files.")
+                    appendLine("Generate focused, exact correction instructions for ${executor.label()} to fix ONLY the issues and/or failing verification checks below.")
                     appendLine()
                     appendLine("Original request: $userRequest")
                     appendLine("Audit verdict: ${run.reviewVerdict}")
@@ -514,7 +552,7 @@ object DevTeamOrchestrator {
                         appendLine(step.outputTail.take(2_000))
                     }
                 }
-                val fixRes = runRoleTurn(runId, AgentKind.OPENCODE, DevRole.DEBUGGING, workspacePath, Access.READ, fixPrompt, cfg)
+                val fixRes = runRoleTurn(runId, leader, DevRole.DEBUGGING, workspacePath, Access.READ, fixPrompt, cfg)
                 currentSpec = fixRes.text.take(6_000).ifBlank { currentSpec }
                 run = findRun(runId) ?: run
                 run = appendLog(run, "INFO", fixRes.agent.name, fixRes.model, "Correction instructions prepared for iteration ${iteration + 1}.")
@@ -627,13 +665,14 @@ object DevTeamOrchestrator {
     ): RoleTurnResult {
         val agents = buildList {
             if (DevModelRouter.isAgentReachable(c.vm, preferredAgent)) add(preferredAgent)
-            val fallbackAgent = if (preferredAgent == AgentKind.OPENCODE) AgentKind.AGY else AgentKind.OPENCODE
+            val leader = leaderAgentKind(config)
+            val executor = executorAgentKind(config)
+            val fallbackAgent = if (preferredAgent == leader) executor else leader
             if (fallbackAgent != preferredAgent && DevModelRouter.isAgentReachable(c.vm, fallbackAgent)) {
-                // Only fall back to the other agent if the preferred one is offline/exhausted
                 add(fallbackAgent)
             }
         }
-        if (agents.isEmpty()) error("Neither OpenCode nor Antigravity is currently reachable.")
+        if (agents.isEmpty()) error("Selected Dev Team agents are not currently reachable.")
 
         val errors = mutableListOf<String>()
         for ((agentIdx, agent) in agents.withIndex()) {

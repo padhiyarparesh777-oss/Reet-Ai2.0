@@ -89,6 +89,9 @@ class DevTeamTest {
     @Test
     fun devTaskRecordAndConfigSerializeRoundTrip() {
         val cfg = DevTeamConfig(
+            leaderAgent = "CLAUDE",
+            executorAgent = "AGY",
+            routeChatboxToDevTeam = true,
             voiceReportEnabled = true,
             voiceSpeakProgress = false,
             maxCorrectionRetries = 4,
@@ -97,6 +100,9 @@ class DevTeamTest {
         val cfgJson = TeamJson.encodeToString(DevTeamConfig.serializer(), cfg)
         val decodedCfg = TeamJson.decodeFromString(DevTeamConfig.serializer(), cfgJson)
         assertEquals(cfg, decodedCfg)
+        assertEquals("CLAUDE", decodedCfg.leaderAgent)
+        assertEquals("AGY", decodedCfg.executorAgent)
+        assertTrue(decodedCfg.routeChatboxToDevTeam)
 
         val record = DevTaskRecord(
             runId = "dev_abc",

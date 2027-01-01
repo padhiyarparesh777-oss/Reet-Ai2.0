@@ -841,6 +841,32 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage(content: String): Boolean {
         // Also guard shortcuts that bypass ChatInputBar. Never enqueue a side question.
         sideQuestionText(content)?.let { return openSideQuestion(it) }
+        // Autonomous Dev Team routing directly from any chatbox ("/dev <task>" or Dev Team mode toggle)
+        val trimmedContent = content.trim()
+        val devCfg = ai.antigem.data.teams.dev.DevTeamOrchestrator.config.value
+        val explicitDev = trimmedContent.startsWith("/dev ", true)
+        val autoDev = devCfg.routeChatboxToDevTeam &&
+            _attachments.value.isEmpty() &&
+            trimmedContent.isNotEmpty() &&
+            !trimmedContent.startsWith("/")
+        if (explicitDev || autoDev) {
+            val req = if (explicitDev) trimmedContent.substring(5).trim() else trimmedContent
+            val chatId = currentConversation.value?.id
+            ai.antigem.data.teams.dev.DevTeamOrchestrator.submitRequest(req, chatId = chatId)
+                .onSuccess { run ->
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        "Dev Team #${run.taskNum} started (${devCfg.leaderAgent} → ${devCfg.executorAgent})",
+                        ai.antigem.ui.components.ChatToastType.SUCCESS
+                    )
+                }
+                .onFailure { err ->
+                    ai.antigem.ui.components.AppToastHelper.showToast(
+                        err.message ?: "Could not start Dev Team",
+                        ai.antigem.ui.components.ChatToastType.ERROR
+                    )
+                }
+            return true
+        }
         if (content.isBlank() && _attachments.value.isEmpty()) return false
         // The empty draft isn't a normal chat while its DM is being created. Leave a second
         // message in the composer instead of accidentally sending it without the member.

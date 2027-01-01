@@ -367,7 +367,7 @@ Read aloud plays an answer. Dictation turns speech into a draft. Live calls depe
 Teams groups AI members with roles, tasks and their own conversations. Member preferences and knowledge can differ from an ordinary chat. Jarvis can coordinate tasks when its tools are configured. Never assume a task finished without a result.
 
 ## Autonomous Dev Team in Teams
-Open **Teams → Dev Team** (or type `/dev <request>` in any team chat) to run the autonomous software development workflow: **OpenCode** analyzes the request, inspects the workspace, writes a technical plan and improved implementation spec, audits diffs, and drives correction loops, while **Antigravity** executes code changes and reports modified files.
+Open the **sliders/settings button inside any chatbox** → **Dev Team** to pick the **Leader** and **Executor** agents, enter a task and tap **Run task**, or turn on **Use chatbox for Dev Team** so your normal Send button launches the team directly. You can also open **Teams → Dev Team** or type `/dev <request>` in any chat. **Leader** (default OpenCode) analyzes the request, inspects the workspace, writes a technical plan and improved implementation spec, audits diffs, and drives correction loops, while **Executor** (default Antigravity) executes code changes and reports modified files.
 Configure voice completion reports, stage progress speech, retry limits, build/test verification toggles, safety approvals, and per-role model overrides (using your existing OpenCode and Antigravity models) under **Settings → Teams → Autonomous Dev Team**.
 Use **Pause**, **Resume**, and **Cancel** on the live dashboard at any time. Destructive commands, credential exposure, and production deploys pause for explicit approval in **Needs you** and the dashboard.
 

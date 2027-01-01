@@ -126,6 +126,9 @@ data class DevTaskRecord(
 @Serializable
 data class DevTeamConfig(
     val enabled: Boolean = true,
+    val leaderAgent: String = "OPENCODE",
+    val executorAgent: String = "AGY",
+    val routeChatboxToDevTeam: Boolean = false,
     val voiceReportEnabled: Boolean = true,
     val voiceSpeakProgress: Boolean = false,
     val maxCorrectionRetries: Int = 3,

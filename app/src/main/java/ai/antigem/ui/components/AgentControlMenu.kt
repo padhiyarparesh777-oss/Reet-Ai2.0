@@ -24,12 +24,19 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Autorenew
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.FormatListNumbered
+import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.*
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -176,6 +183,12 @@ internal fun AgentControlMenu(
         }
         ChatMenuDivider()
         menu.content()
+        if (page == null) {
+            ChatMenuDivider()
+            DevTeamChatboxSection(menu, choices, navigation)
+        } else if (page == "Dev Team") {
+            DevTeamChatboxSection(menu, choices, navigation)
+        }
         if (page == null && choices.prompts.available) {
             ChatMenuDivider()
             menu.Action(
@@ -186,8 +199,10 @@ internal fun AgentControlMenu(
                 }
             ) { choices.prompts.openList(fromCounter = false) }
         }
-        menu.Action(L.common.settings, Icons.Outlined.Settings) {
-            navigation.settings(agent.settingsSection)
+        if (page == null) {
+            menu.Action(L.common.settings, Icons.Outlined.Settings) {
+                navigation.settings(agent.settingsSection)
+            }
         }
     }
 }
@@ -346,6 +361,205 @@ internal class AgentMenuScope(
             Section(title, icon, value, tint) { rows { choices.controlsOpen = false } }
         }
     }
+}
+
+@Composable
+private fun DevTeamChatboxSection(
+    menu: AgentMenuScope,
+    choices: ComposerChoices,
+    navigation: ai.antigem.ui.navigation.WindowNavigation
+) {
+    val devCfg by ai.antigem.data.teams.dev.DevTeamOrchestrator.config.collectAsState()
+    val currentRun by ai.antigem.data.teams.dev.DevTeamOrchestrator.currentRun.collectAsState()
+    val leader = ai.antigem.data.teams.dev.DevTeamOrchestrator.leaderAgentKind(devCfg)
+    val executor = ai.antigem.data.teams.dev.DevTeamOrchestrator.executorAgentKind(devCfg)
+    val options = remember { ai.antigem.data.teams.dev.DevTeamOrchestrator.enabledAgentOptions() }
+    val summary = if (devCfg.routeChatboxToDevTeam) "ON · ${leader.shortLabel()}→${executor.shortLabel()}"
+        else "${leader.shortLabel()}→${executor.shortLabel()}"
+    val tint = if (devCfg.routeChatboxToDevTeam || currentRun?.isTerminal == false)
+        MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
+
+    menu.Section("Dev Team", Icons.Outlined.AutoAwesome, summary, tint) {
+        val scope = rememberCoroutineScope()
+        var taskInput by remember { mutableStateOf("") }
+        var statusNote by remember { mutableStateOf<String?>(null) }
+        var pickingLeader by remember { mutableStateOf(false) }
+        var pickingExecutor by remember { mutableStateOf(false) }
+
+        Column(
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            // 1. Toggle normal chatbox send → Autonomous Dev Team
+            val track by animateColorAsState(
+                if (devCfg.routeChatboxToDevTeam) MaterialTheme.colorScheme.primary
+                else MaterialTheme.colorScheme.onSurface.copy(alpha = .23f), tween(160), label = "DevModeTrack"
+            )
+            val thumbPos by animateDpAsState(if (devCfg.routeChatboxToDevTeam) 16.dp else 3.dp, tween(160), label = "DevModeThumb")
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp))
+                    .toggleable(devCfg.routeChatboxToDevTeam, role = Role.Switch) {
+                        ai.antigem.data.teams.dev.DevTeamOrchestrator.setRouteChatbox(it)
+                    }
+                    .padding(horizontal = 4.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Use chatbox for Dev Team", fontSize = 13.5.sp, fontWeight = FontWeight.Medium)
+                    Text("Send runs Leader → Executor", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                }
+                Box(Modifier.size(35.dp, 22.dp).background(track, CircleShape)) {
+                    Box(Modifier.offset(x = thumbPos, y = 3.dp).size(16.dp).background(Color.White, CircleShape))
+                }
+            }
+
+            // 2. Leader & Executor agent pickers (direct inline cycle / expand)
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { pickingLeader = !pickingLeader; pickingExecutor = false },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text("Lead: ${leader.shortLabel()}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                OutlinedButton(
+                    onClick = { pickingExecutor = !pickingExecutor; pickingLeader = false },
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp)
+                ) {
+                    Text("Exec: ${executor.shortLabel()}", fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+
+            if (pickingLeader) {
+                options.forEach { a ->
+                    val selected = a == leader
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                ai.antigem.data.teams.dev.DevTeamOrchestrator.setLeaderAgent(a)
+                                pickingLeader = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Leader: ${a.label()}",
+                            Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+            if (pickingExecutor) {
+                options.forEach { a ->
+                    val selected = a == executor
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
+                            .clickable {
+                                ai.antigem.data.teams.dev.DevTeamOrchestrator.setExecutorAgent(a)
+                                pickingExecutor = false
+                            }
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Executor: ${a.label()}",
+                            Modifier.weight(1f),
+                            fontSize = 13.sp,
+                            color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface
+                        )
+                        if (selected) Icon(Icons.Default.Check, null, Modifier.size(16.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+            }
+
+            // 3. Direct task input & Run right inside chatbox settings popup
+            OutlinedTextField(
+                value = taskInput,
+                onValueChange = { taskInput = it },
+                modifier = Modifier.fillMaxWidth(),
+                minLines = 2,
+                maxLines = 4,
+                label = { Text("Task for Dev Team", fontSize = 12.sp) },
+                placeholder = { Text("Fix bug, add feature...", fontSize = 12.sp) }
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Button(
+                    enabled = taskInput.isNotBlank(),
+                    onClick = {
+                        val req = taskInput.trim()
+                        ai.antigem.data.teams.dev.DevTeamOrchestrator.submitRequest(req)
+                            .onSuccess { r ->
+                                taskInput = ""
+                                statusNote = "Started #${r.taskNum} (${leader.shortLabel()}→${executor.shortLabel()})"
+                                AppToastHelper.showToast(statusNote!!, ChatToastType.SUCCESS)
+                            }
+                            .onFailure { e ->
+                                statusNote = e.message ?: "Failed to start"
+                                AppToastHelper.showToast(statusNote!!, ChatToastType.ERROR)
+                            }
+                    },
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Run task", fontSize = 13.sp)
+                }
+                TextButton(onClick = {
+                    choices.controlsOpen = false
+                    navigation.settings(ai.antigem.ui.settings.SettingsSection.TEAMS_DEV)
+                }) {
+                    Text("Settings", fontSize = 12.sp)
+                }
+            }
+
+            statusNote?.let { note ->
+                Text(note, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+
+            // 4. Compact live run status & controls
+            currentRun?.let { run ->
+                ChatMenuDivider()
+                Text(
+                    "#${run.taskNum} · ${run.stage.label}",
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (run.stage == ai.antigem.data.teams.dev.DevStage.FAILED)
+                        MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Build: ${run.verification.buildStatus} · Test: ${run.verification.testStatus} · ${run.filesModified.size} files",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (!run.isTerminal) {
+                        TextButton(onClick = {
+                            if (run.paused) ai.antigem.data.teams.dev.DevTeamOrchestrator.resume(run.runId)
+                            else ai.antigem.data.teams.dev.DevTeamOrchestrator.pause(run.runId)
+                        }) { Text(if (run.paused) "Resume" else "Pause", fontSize = 12.sp) }
+                        TextButton(onClick = { ai.antigem.data.teams.dev.DevTeamOrchestrator.cancel(run.runId) }) {
+                            Text("Cancel", fontSize = 12.sp, color = MaterialTheme.colorScheme.error)
+                        }
+                    }
+                    TextButton(onClick = {
+                        scope.launch { ai.antigem.data.teams.dev.DevTeamOrchestrator.speakRunReport(run.runId, force = true) }
+                    }) { Text("Speak", fontSize = 12.sp) }
+                }
+            }
+        }
+    }
+}
+
+private fun AgentKind.shortLabel(): String = when (this) {
+    AgentKind.OPENCODE -> "OC"
+    AgentKind.AGY -> "AGY"
+    AgentKind.CLAUDE -> "Claude"
+    AgentKind.CODEX -> "Codex"
+    AgentKind.DSH -> "DSH"
+    AgentKind.LOCAL -> "Local"
 }
 
 @Composable

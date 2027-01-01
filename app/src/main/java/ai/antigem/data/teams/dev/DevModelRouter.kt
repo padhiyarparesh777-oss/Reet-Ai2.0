@@ -43,35 +43,24 @@ object DevModelRouter {
         cooldowns.clear()
     }
 
-    /** Returns live configured models for OpenCode and Antigravity with health & capability tier. */
-    fun availableModels(vm: ChatViewModel): List<DevModelInfo> {
-        val openCodeOnline = AgentKind.OPENCODE in vm.enabledAgents.value && !vm.openCodeBackend.state.value.isBlocking
-        val agyOnline = AgentKind.AGY in vm.enabledAgents.value && vm.systemConnectionState.value.isHubOnline
-
-        val oc = MemberHealth.modelsOf(vm, AgentKind.OPENCODE).map { m ->
-            val cd = cooldownReason(AgentKind.OPENCODE, m.id)
-            DevModelInfo(
-                id = m.id,
-                displayName = m.displayName.ifBlank { m.id },
-                agent = AgentKind.OPENCODE.name,
-                tier = classifyTier(m),
-                available = openCodeOnline && cd == null,
-                cooldownReason = cd
-            )
-        }
-        val agy = MemberHealth.modelsOf(vm, AgentKind.AGY).map { m ->
-            val cd = cooldownReason(AgentKind.AGY, m.id)
-            DevModelInfo(
-                id = m.id,
-                displayName = m.displayName.ifBlank { m.id },
-                agent = AgentKind.AGY.name,
-                tier = classifyTier(m),
-                available = agyOnline && cd == null,
-                cooldownReason = cd
-            )
-        }
-        return oc + agy
-    }
+    /** Returns live configured models for all non-local enabled agents with health & capability tier. */
+    fun availableModels(vm: ChatViewModel): List<DevModelInfo> =
+        AgentKind.entries
+            .filter { it != AgentKind.LOCAL && it in vm.enabledAgents.value }
+            .flatMap { agent ->
+                val online = isAgentReachable(vm, agent)
+                MemberHealth.modelsOf(vm, agent).map { m ->
+                    val cd = cooldownReason(agent, m.id)
+                    DevModelInfo(
+                        id = m.id,
+                        displayName = m.displayName.ifBlank { m.id },
+                        agent = agent.name,
+                        tier = classifyTier(m),
+                        available = online && cd == null,
+                        cooldownReason = cd
+                    )
+                }
+            }
 
     /**
      * Ordered fallback list of model IDs for [agent] and [role]:
@@ -85,7 +74,10 @@ object DevModelRouter {
         val defaultId = when (agent) {
             AgentKind.OPENCODE -> vm.openCodeBackend.resolvedDefaultModel().ifBlank { vm.openCodeBackend.selectedModelId.value }
             AgentKind.AGY -> vm.agyBackend.selectedModelId.value
-            else -> ""
+            AgentKind.CLAUDE -> vm.claudeBackend.selectedModelId.value
+            AgentKind.CODEX -> vm.codexPrefs.model.value
+            AgentKind.DSH -> vm.dshBackend.selectedModelId.value
+            AgentKind.LOCAL -> ""
         }
         val override = config.roleModels[role.name].orEmpty().trim()
         val wantedTier = when (role) {
@@ -116,15 +108,19 @@ object DevModelRouter {
     }
 
     fun isAgentReachable(vm: ChatViewModel, agent: AgentKind): Boolean {
-        if (agent !in vm.enabledAgents.value) return false
+        if (agent == AgentKind.LOCAL || agent !in vm.enabledAgents.value) return false
         return when (agent) {
             AgentKind.OPENCODE -> !vm.openCodeBackend.state.value.isBlocking
             AgentKind.AGY -> vm.systemConnectionState.value.isHubOnline
-            else -> false
+            AgentKind.CLAUDE -> !vm.claudeAccount.state.value.isBlocking
+            AgentKind.CODEX -> !vm.codexBackend.state.value.isBlocking
+            AgentKind.DSH -> !vm.dshBackend.state.value.isBlocking
+            AgentKind.LOCAL -> false
         }
     }
 
     fun agentStatusLabel(vm: ChatViewModel, agent: AgentKind): String {
+        if (agent == AgentKind.LOCAL) return "Unsupported"
         if (agent !in vm.enabledAgents.value) return "Disabled"
         return when (agent) {
             AgentKind.OPENCODE -> {
@@ -132,7 +128,19 @@ object DevModelRouter {
                 if (st.isBlocking) "Offline (${st.label})" else "Ready"
             }
             AgentKind.AGY -> if (vm.systemConnectionState.value.isHubOnline) "Ready" else "Offline"
-            else -> "Unsupported"
+            AgentKind.CLAUDE -> {
+                val st = vm.claudeAccount.state.value
+                if (st.isBlocking) "Offline (${st.label})" else "Ready"
+            }
+            AgentKind.CODEX -> {
+                val st = vm.codexBackend.state.value
+                if (st.isBlocking) "Offline (${st.label})" else "Ready"
+            }
+            AgentKind.DSH -> {
+                val st = vm.dshBackend.state.value
+                if (st.isBlocking) "Offline (${st.label})" else "Ready"
+            }
+            AgentKind.LOCAL -> "Unsupported"
         }
     }
 
