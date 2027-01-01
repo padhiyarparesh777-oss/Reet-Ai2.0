@@ -116,6 +116,7 @@ class WidgetConfigActivity : SafeComponentActivity() {
                         when (kind) {
                             WidgetKind.CHATS -> ChatsSetup()
                             WidgetKind.ACTIONS -> ActionsSetup()
+                            WidgetKind.GLASS -> GlassSetup()
                             WidgetKind.SCRIPTS -> Unit
                         }
                     }
@@ -271,6 +272,81 @@ class WidgetConfigActivity : SafeComponentActivity() {
                 },
                 enabled = loaded && chosen.isNotEmpty(),
                 modifier = Modifier.fillMaxWidth().padding(16.dp).height(52.dp)
+            ) { Text(L.common.done, fontSize = 16.sp) }
+        }
+    }
+
+    @Composable
+    private fun GlassSetup() {
+        var style by remember { mutableStateOf(GlassStyle.ICE) }
+        var showLabels by remember { mutableStateOf(true) }
+        var showChats by remember { mutableStateOf(true) }
+        var loaded by remember { mutableStateOf(false) }
+        LaunchedEffect(Unit) {
+            val s = currentState()
+            style = s?.get(WidgetKeys.GLASS_STYLE) ?: GlassStyle.ICE
+            showLabels = s?.get(WidgetKeys.LABELS) != "0"
+            showChats = s?.get(WidgetKeys.SHOW_CHATS) != "0"
+            loaded = true
+        }
+        val options = listOf(
+            Triple(GlassStyle.ICE, "Ice Frost", "Balanced translucent glass with silky sheen"),
+            Triple(GlassStyle.CLEAR, "Clear Glass", "Ultra-transparent liquid glass look"),
+            Triple(GlassStyle.SMOKED, "Smoked Frost", "Deeper tint for busy or bright wallpapers")
+        )
+        Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            SectionLabel("Glass style")
+            options.forEach { (id, title, desc) ->
+                Row(
+                    Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                        .selectable(selected = style == id, role = Role.RadioButton) { style = id }
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = if (style == id) 0.7f else 0.35f))
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = style == id, onClick = null)
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(title, fontWeight = FontWeight.SemiBold)
+                        Text(desc, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                }
+            }
+            Spacer(Modifier.height(4.dp))
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .toggleRowSemantics(showLabels) { showLabels = it }
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Show labels", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Switch(checked = showLabels, onCheckedChange = null, modifier = Modifier.mergedIntoRow())
+            }
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
+                    .toggleRowSemantics(showChats) { showChats = it }
+                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("Show recent chats when enlarged", Modifier.weight(1f), fontWeight = FontWeight.Medium)
+                Switch(checked = showChats, onCheckedChange = null, modifier = Modifier.mergedIntoRow())
+            }
+            Spacer(Modifier.weight(1f))
+            Button(
+                onClick = {
+                    val s = style
+                    val l = showLabels
+                    val c = showChats
+                    save(WidgetKind.GLASS) {
+                        it[WidgetKeys.GLASS_STYLE] = s
+                        it[WidgetKeys.LABELS] = if (l) "1" else "0"
+                        it[WidgetKeys.SHOW_CHATS] = if (c) "1" else "0"
+                    }
+                },
+                enabled = loaded,
+                modifier = Modifier.fillMaxWidth().height(52.dp)
             ) { Text(L.common.done, fontSize = 16.sp) }
         }
     }

@@ -4749,6 +4749,8 @@
     "homescreen.homeWidgets.scripts": "Scripts",
     "homescreen.homeWidgets.yourScriptsFromShortcutsLikeTermux": "Your scripts from ~/.shortcuts, like Termux:Widget: in a terminal tab, or in the background from ~/.shortcuts/tasks.",
     "homescreen.homeWidgets.yourNewestOrPinnedChatsLive": "Your newest or pinned chats, live: what's working and what's done. Tap one to open it; + starts a new chat.",
+    "homescreen.homeWidgets.frostedGlass": "Frosted Glass",
+    "homescreen.homeWidgets.frostedGlassDesc": "Adjustable frosted glass hub that adapts to any size with Live Call, Ask Reet, Jarvis, quick actions and recent chats.",
     "homescreen.scriptsWidget.scripts": "Scripts",
     "homescreen.scriptsWidget.noScriptsYet": "No scripts yet",
     "homescreen.scriptsWidget.putScriptsInShortcutsATerminal": "Put scripts in ~/.shortcuts (a terminal tab) or ~/.shortcuts/tasks (in the background)",

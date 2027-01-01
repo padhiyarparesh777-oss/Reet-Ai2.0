@@ -28,7 +28,8 @@ import ai.antigem.i18n.L
 enum class WidgetKind(private val titleText: () -> String, private val descriptionText: () -> String, val receiver: Class<out GlanceAppWidgetReceiver>) {
     CHATS({ L.homescreen.homeWidgets.chats }, { L.homescreen.homeWidgets.yourNewestOrPinnedChatsLive }, ChatsWidgetReceiver::class.java),
     ACTIONS({ L.homescreen.homeWidgets.quickActions }, { L.homescreen.homeWidgets.oneTapButtonsYouChooseNew }, ActionsWidgetReceiver::class.java),
-    SCRIPTS({ L.homescreen.homeWidgets.scripts }, { L.homescreen.homeWidgets.yourScriptsFromShortcutsLikeTermux }, ScriptsWidgetReceiver::class.java);
+    SCRIPTS({ L.homescreen.homeWidgets.scripts }, { L.homescreen.homeWidgets.yourScriptsFromShortcutsLikeTermux }, ScriptsWidgetReceiver::class.java),
+    GLASS({ L.homescreen.homeWidgets.frostedGlass }, { L.homescreen.homeWidgets.frostedGlassDesc }, FrostedGlassWidgetReceiver::class.java);
     val title: String get() = titleText()
     val description: String get() = descriptionText()
 
@@ -36,6 +37,7 @@ enum class WidgetKind(private val titleText: () -> String, private val descripti
         CHATS -> ChatsWidget()
         ACTIONS -> ActionsWidget()
         SCRIPTS -> ScriptsWidget()
+        GLASS -> FrostedGlassWidget()
     }
 
     companion object {
@@ -90,6 +92,7 @@ object HomeWidgets {
                 pending.value = false
                 HomeSnapshot.publishToWidgets()
                 runCatching { update(app, WidgetKind.CHATS) }.onFailure { Log.w(TAG, "update: ${it.message}") }
+                runCatching { update(app, WidgetKind.GLASS) }.onFailure { Log.w(TAG, "update glass: ${it.message}") }
             }
         }
     }
@@ -195,4 +198,6 @@ internal object WidgetKeys {
     val FILTER = stringPreferencesKey("filter")
     val ACTIONS = stringPreferencesKey("actions")
     val LABELS = stringPreferencesKey("labels")
+    val GLASS_STYLE = stringPreferencesKey("glass_style")
+    val SHOW_CHATS = stringPreferencesKey("show_chats")
 }
