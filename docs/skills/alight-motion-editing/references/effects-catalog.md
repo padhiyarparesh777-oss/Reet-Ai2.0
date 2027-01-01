@@ -1,72 +1,84 @@
-# Verified Alight Motion 5.0.x Effects Catalog
+# Complete Verified Alight Motion 5.0.x Effects Catalog (79 Effects)
 
-All IDs, property names, and value types below were extracted and verified directly from real Alight Motion 5.0.x XML files on this device.
+Extracted automatically from 28 real Alight Motion XML files (1,356 effect instances, 2,411 keyframes).
+An asterisk (`*`) after a property name indicates it is commonly keyframed in real projects.
 
-## Distortion, Motion & Border Protection
-- **`com.alightcreative.effects.tile`** *(NOT `.tiles`!)*
-  - `scale` (`float`, default `1.0`), `phase` (`float`, `0.0`), `mirror` (`bool`, `true`), `vertoffs` (`bool`, `false`), `angle` (`float`, `0.0`)
-- **`com.alightcreative.effects.motionblur4`** (also `motionblur`, `motionblur3`)
-  - `tune` (`float`, `2.4–4.0`), `usePos` (`bool`, `true`), `useScale` (`bool`, `true`), `useAngle` (`bool`, `true`)
-- **`com.alightcreative.effects.shake2`**
-  - `mag` (`float`, `0–200`, typical beat kick `46–80`), `freq` (`float`, `0–5`), `evolution` (`float`, `0.0`), `seed` (`float`, `0.05`), `angle` (`float`, `0.0`), `slack` (`float`, `1.0`), `zshake` (`float`, `0.0`), `speed` (`float`, `4.0`)
-- **`com.alightcreative.effects.oscillate3`**
-  - `angle` (`float`, `45.0`), `freq` (`float`, `0.42–0.60`), `mag` (`float`, `14.0`), `type` (`int`, `0`), `phase` (`float`, `0.0`), `direction` (`int`, `0`)
-- **`com.alightcreative.effects.swing2`**
-  - `freq` (`float`, `1.55`), `a1` (`float`), `a2` (`float`), `phase` (`float`, `0.0`), `type` (`int`, `0`)
-- **`com.alightcreative.effects.wavewarp2`**
-  - `phase` (`float`, animate `0.0 → 2.5`), `a1d` (`float`, `0.0`), `m1` (`float`, `16.0`), `m2` (`float`, `0.5–0.9`), `a2d` (`float`, `90.0`), `damping` (`float`, `0.0`), `dampingSpace` (`float`, `0.0`), `dampingOrigin` (`float`, `0.5`), `screenSpace` (`bool`, `false`)
-- **`com.alightcreative.effects.turbulentdisplace3`**
-  - `direction` (`int`, `2`), `evolution` (`float`), `intensity` (`float`), `octaves` (`float`, `1.0`), `parr` (`vec2`), `position` (`vec2`), `scale` (`float`), `stretch` (`vec2`), `seed` (`float`, `0.0`), `singleAxis` (`bool`, `true`), `screenSpace` (`bool`, `false`), `offs` (`float`, `0.0`)
-
-## Blur & Transitions
-- **`com.alightcreative.effects.gaussianblur`**
-  - `strength` (`float`, `0.0` sharp → `0.25–0.35` smooth transition blur)
-- **`com.alightcreative.effects.zoomblur3`**
-  - `centerPoint` (`vec2`, `0.0,0.0`), `strength` (`float`, `0.0–0.65`), `adaptive` (`bool`, `true`)
-- **`com.alightcreative.effects.dblur`** (directional blur)
-  - `strength` (`float`), `angle` (`float`, `90.0`)
-- **`com.alightcreative.effects.wipe2`**
-  - `start` (`float`, reveal `1.05 → -0.05`), `end` (`float`, `1.10`), `angle` (`float`, `0–90`), `feather` (`float`, `20–30`)
-- **`com.alightcreative.effects.radialwipe`**
-  - `progress` (`float`), `offset` (`float`), `feather` (`float`), `direction` (`int`, `2`), `repeatCount` (`float`, `16.0`)
-- **`com.alightcreative.effects.rgbsep`**
-  - `strength` (`float`, `0.0 → 0.24`), `angle` (`float`, `0.0`), `centerChannel` (`int`, `1`), `mode` (`int`, `2`)
-- **`com.alightcreative.effects.fade`**
-  - `inTime` (`float`, seconds `0.35–0.75`), `outTime` (`float`, seconds `0.35–0.75`)
-
-## Color Grading & Glow Filters
-- **`com.alightcreative.effects.colortemperature`**
-  - `temperature` (`float`, warm `+7..+18`, cool `-8..-14`), `strength` (`float`, `0.35–1.0`)
-- **`com.alightcreative.effects.brightcont2`**
-  - `brightness` (`float`, `0.0–0.08` subtle, `1.0` flash), `contrast` (`float`, `0.06–0.24`)
-- **`com.alightcreative.effects.exposure`**
-  - `exposure` (`float`, grade `-0.12..+0.20`, flash peak `+0.65..+0.85`), `gamma` (`float`, `1.0`), `offset` (`float`, `0.0`)
-- **`com.alightcreative.effects.satvib`**
-  - `saturation` (`float`, `-1.0` B&W, `0.0` neutral, `+0.15..+0.25` rich), `vib` (`float`, `1.15–1.30`)
-- **`com.alightcreative.effects.colortune2`**
-  - `lift` (`vec3`, e.g., `0.0,0.0,-0.045`), `gain` (`vec3`, e.g., `0.02,0.0,-0.065`)
-- **`com.alightcreative.effects.hueshift`**
-  - `hue` (`float`, degrees)
-- **`com.alightcreative.effects.sharpen`**
-  - `strength` (`float`, `0.25–0.50` crisp HD; `1.0` strong), `radius` (`float`, `1.0`)
-- **`com.alightcreative.effects.softglow`**
-  - `strength` (`float`, `0.08–0.14`), `brightness` (`float`, `1.7–1.95`), `contrast` (`float`, `0.05`), `highlights` (`float`, `1.0`), `color` (`color`, e.g., `#ffffdf9a`), `blend` (`float`, `0.25`), `alpha` (`float`, `0.55–0.72`), `outsideAlpha` (`float`, `0.35`)
-- **`com.alightcreative.glow`** *(NOT `.effects.glow`!)*
-  - `radius` (`float`, `24–50`), `alpha` (`float`, `0.22–0.45`), `hardness` (`float`, `0.50–0.65`), `color` (`color`), `blendMode` (`int`, `2`)
-- **`com.alightcreative.effects.vignette`**
-  - `scale` (`float`, `0.76–0.84`), `roundness` (`float`, `1.4–1.5`), `feather` (`float`, `0.55–0.62`), `strength` (`float`, `0.42–0.72`), `tint` (`float`, `0.15`), `overlaycolor` (`color`, e.g., `#ff140900`), `punchout` (`bool`, `false`)
-- **`com.alightcreative.effects.simplestars2`**
-  - `starParallax` (`vec3`), `scale` (`float`, `1.0`), `starSize` (`float`, `0.08`), `starFeather` (`float`, `1.0`), `color` (`color`, `#ffffebb3`), `alpha` (`float`, `0.75`), `starCount` (`float`, `24.0`), `brightness` (`float`, `1.2`), `blendMode` (`int`, `2`)
-
-## Text Effects
-- **`com.alightcreative.effects.textspacing`**
-  - `letterspacing` (`float`, `0.06–0.24`), `linespacing` (`float`, `1.15`)
-- **`com.alightcreative.effects.texttransform`**
-  - `start` (`float`), `end` (`float`, `1.0`), `phase` (`float`, `0.0`), `component` (`int`, `1`), `anchor` (`int`, `0`), `offset` (`vec2`), `angle` (`float`, `0.0`), `scale` (`float`, `2.0`), `stretch` (`float`, `0.0`), `alpha` (`float`, `-1.0`), `easeIn` (`float`, `1.0`), `easeOut` (`float`, `-1.0`), `overlap` (`float`, `3.0`)
-
-## Color Grading Recipes (9:16 Ready)
-- **Divine Gold:** `colortemperature(12, 0.50)` + `brightcont2(0.04, 0.14)` + `satvib(0.18, 1.22)` + `softglow(#ffffdf9a, 0.09)` + `sharpen(0.40)` + `vignette(0.80, 0.56, #ff140900)`
-- **Peacock Teal:** `colortemperature(-8.5, 0.42)` + `brightcont2(0.02, 0.18)` + `satvib(0.22, 1.28)` + `softglow(#ff99e5ff, 0.10)` + `sharpen(0.45)` + `vignette(0.79, 0.62, #ff000e18)`
-- **Vrindavan Sunset:** `colortemperature(18, 0.58)` + `brightcont2(0.03, 0.16)` + `satvib(0.24, 1.18)` + `softglow(#ffffb866, 0.11)` + `sharpen(0.32)` + `vignette(0.82, 0.54, #ff1f0900)`
-- **Royal Moody Cinema:** `exposure(-0.12)` + `colortune2(lift=0,0,-0.045, gain=0.02,0,-0.065)` + `brightcont2(0, 0.24)` + `satvib(0.12, 1.20)` + `softglow(#ffffcf86, 0.08)` + `sharpen(0.50)` + `vignette(0.76, 0.72, #ff0b0600)`
-- **Dreamy Pastel Glow:** `colortemperature(6.5, 0.35)` + `brightcont2(0.06, 0.06)` + `satvib(0.10, 1.15)` + `softglow(#fffff0c8, 0.14)` + `sharpen(0.25)` + `vignette(0.84, 0.42, #ff1a1106)`
+- com.alightcreative.effects.blink2 (7x): freq:float=12.800000
+- com.alightcreative.effects.blocknoise2 (4x): amount:float=0.250000, extremes:bool=false, freeze:bool=false, mono:bool=true, overshoot:float=2.000000, seed:float=0.000000, size:float=168.400009, stretch:vec2=1.000000,1.000000
+- com.alightcreative.effects.brightcont2 (13x): brightness*:float=1.000000, contrast:float=0.000000
+- com.alightcreative.effects.channelmap (2x): alpha:int=3, blue:int=1, green:int=1, red:int=0
+- com.alightcreative.effects.chromakey (11x): defringe:bool=false, feather:float=0.050000, invert:bool=false, keyColor:color=#ff000000, threshold:float=0.100000
+- com.alightcreative.effects.circularripple2 (6x): feather:float=0.100000, frequency:float=10.000000, phase*:float=2.000000, radius:float=0.300000, strength*:float=0.025000
+- com.alightcreative.effects.colortemperature (5x): strength:float=1.000000, temperature:float=7.020000
+- com.alightcreative.effects.colortune2 (5x): gain:vec3=0.000000,0.000000,-0.115625, lift:vec3=0.000000,0.000000,-0.067857
+- com.alightcreative.effects.dblur (30x): angle:float=90.000000, strength*:float=1.000000
+- com.alightcreative.effects.displacemap3 (4x): edges:int=1, fromctr:bool=false, invert:bool=false, offs:vec2=53.000000,0.000000, typex:int=1, typey:int=2
+- com.alightcreative.effects.drawing.progress (20x): end*:float=100.000000, start:float=0.000000
+- com.alightcreative.effects.edgeglow (2x): blend:float=0.000000, brightness:float=0.000000, fillColor:color=#ff0088ff, gamma:float=1.000000, invert:bool=false, smoothing:float=5.000000, spread:float=1.500000, strength:float=0.300000, threshold:float=0.700000, tint:float=0.000000, tintColor:color=#ff000000
+- com.alightcreative.effects.exposure (76x): exposure*:float=0.800000, gamma:float=1.000000, offset:float=0.000000
+- com.alightcreative.effects.fade (105x): inTime:float=0.500000, outTime*:float=0.500000
+- com.alightcreative.effects.feather (3x): iter:float=3.000000, strength:float=0.210000
+- com.alightcreative.effects.findedges (1x): invert:bool=true, smoothing:float=1.000000, threshold:float=0.304000
+- com.alightcreative.effects.flicker2 (1x): basis:int=0, freq:float=10.000000, mag:float=1.000000, seed:float=0.000000
+- com.alightcreative.effects.flip3 (15x): ambient:float=0.100000, angle*:float=90.000000, axis*:float=384.000000, crop:float=1.000000, enableLight:bool=false, lightColor:color=#ffffffff, lightDepth:float=-100.000000, lightDir:vec2=75.000000,-75.000000, lightIntensity:float=1.000000, shine:float=0.800000, solid:bool=false, solidColor:color=#ffdd4455, spec:float=30.000000, thickness:float=1.000000, zdist:float=0.400000
+- com.alightcreative.effects.fractalwarp3 (3x): intensity:float=0.700000, mag:float=0.010000, octaves:float=9.000000, parr*:vec2=0.000000,0.000000, scale:float=0.100000, screenSpace:bool=true
+- com.alightcreative.effects.fractalwarp4 (10x): intensity:float=0.500000, mag:float=0.015000, octaves:float=6.000000, offs*:vec2=0.000000,0.000000, parr*:vec2=469.000000,0.000000, scale*:float=2.000000, screenSpace:bool=true
+- com.alightcreative.effects.gaussianblur (67x): strength*:float=0.150000
+- com.alightcreative.effects.hexshift (3x): angle:float=0.000000, maskToLayer:bool=false, screenSpace:bool=false, seed:float=0.000000, size:float=10.000000, strength*:float=0.000000, stretch:vec2=1.000000,1.000000
+- com.alightcreative.effects.hueshift (29x): hue*:float=0.000000
+- com.alightcreative.effects.invert (1x): invertBlue:bool=true, invertGreen:bool=true, invertRed:bool=true
+- com.alightcreative.effects.jitter (6x): angle:float=45.000000, freq*:float=60.000000, mag*:float=57.000000, seed:float=0.000000, slack:float=0.000000, zjitter:float=0.000000
+- com.alightcreative.effects.kaleidoscope (5x): mirror:bool=false, offsetAngle*:float=13.000000, rcount*:float=23.000000
+- com.alightcreative.effects.lensblur2 (3x): centerPoint:vec2=0.000000,-550.000000, radius:float=0.080000, strength*:float=1.000000
+- com.alightcreative.effects.lift (20x): fill:float=0.000000
+- com.alightcreative.effects.longshadow (3x): alpha:float=0.153000, angle:float=45.000000, color:color=#ff000000, fade:float=0.000000, fadeType:int=0, fill:float=1.000000, size:float=0.072000, solidity:float=0.626000
+- com.alightcreative.effects.longshadow2 (104x): alpha:float=0.289000, angle*:float=71.500000, color:color=#ff000000, fade:float=0.500000, fadeType:int=0, fill:float=1.000000, size:float=0.040000, solidity:float=1.000000
+- com.alightcreative.effects.motionblur (9x): tune:float=4.000000, useAngle:bool=true, usePos:bool=true, useScale:bool=true
+- com.alightcreative.effects.motionblur3 (15x): tune:float=2.500000, useAngle:bool=true, usePos:bool=true, useScale:bool=false
+- com.alightcreative.effects.motionblur4 (33x): tune:float=4.000000, useAngle:bool=true, usePos:bool=true, useScale:bool=true
+- com.alightcreative.effects.noise3 (4x): amount:float=0.100000, extremes:bool=false, freeze:bool=false, mono:bool=true, overshoot:float=2.000000
+- com.alightcreative.effects.oscillate (9x): angle*:float=90.000000, freq:float=6.519000, mag*:float=269.459991, type:int=0
+- com.alightcreative.effects.oscillate2 (6x): angle:float=180.000000, freq*:float=6.360000, mag*:float=34.930000, phase:float=0.000000, type:int=0
+- com.alightcreative.effects.oscillate3 (49x): angle:float=45.000000, direction:int=0, freq*:float=0.600000, mag*:float=131.000000, phase:float=0.000000, type:int=0
+- com.alightcreative.effects.pinchbulge (3x): radius:float=1.035000, strength*:float=0.000000
+- com.alightcreative.effects.pinchbulge2 (22x): radius:float=2.500000, strength*:float=1.000000
+- com.alightcreative.effects.pixelate2 (3x): angle:float=0.000000, offset*:vec2=530.000000,0.000000, saturation:float=0.060000, screenSpace:bool=true, size*:float=20.000000, stretch*:vec2=1.000000,1.000000, threshold:float=0.000000, vignette*:float=1.000000
+- com.alightcreative.effects.radialwipe (5x): direction:int=2, feather*:float=0.000000, offset:float=0.000000, progress:float=45.000000, repeatCount:float=16.000000
+- com.alightcreative.effects.randomdisplace (6x): evolution*:float=7.210000, mag:float=28.000000, scatter:float=0.500000, seed:float=0.000000
+- com.alightcreative.effects.rays (14x): blend:float=0.000000, centerPoint*:vec2=0.000000,0.000000, fillColor:color=#ff2d1ef6, intensity:float=1.300000, quality:float=150.000000, strength:float=1.010000, threshold:float=0.600000, thresholdColor:color=#ff000000
+- com.alightcreative.effects.repeat.scatter (2x): alpha:float=1.000000, angle:float=0.000000, blend:float=0.000000, colorAltCopies:bool=false, count:float=25.000000, easeIn:float=0.000000, easeOut:float=0.000000, end:float=1.000000, evolution*:float=0.200000, fillColor:color=#ff2d1ef6, invert:bool=false, overlap:float=0.000000, phase:float=0.000000, radius:float=1622.000000, randomOrder:bool=false, scale:float=1.000000, scatterSeed:float=0.240000, seed:float=0.000000, shape:int=0, start:float=0.000000
+- com.alightcreative.effects.rgbsep (7x): angle:float=0.000000, centerChannel:int=1, mode:int=2, strength*:float=0.200000
+- com.alightcreative.effects.ridges2 (6x): color1:color=#ff000000, color2:color=#ffffffff, evolution*:float=1.000000, intensity:float=1.000000, octaves:float=1.000000, scale:float=1.000000, seed:float=0.000000, stretch:vec2=1.000000,1.000000
+- com.alightcreative.effects.satvib (12x): saturation*:float=-1.000000, vib:float=1.000000
+- com.alightcreative.effects.shake (3x): angle:float=0.000000, evolution:float=0.000000, mag:float=30.000000, seed:float=0.000000, slack:float=1.000000, speed*:float=16.639999
+- com.alightcreative.effects.shake2 (6x): angle:float=0.000000, evolution*:float=2.430000, freq*:float=5.000000, mag*:float=200.000000, seed:float=0.050000, slack:float=1.000000, speed:float=4.000000, zshake:float=0.000000
+- com.alightcreative.effects.sharpen (1x): radius:float=1.000000, strength:float=1.000000
+- com.alightcreative.effects.simplestars2 (9x): alpha:float=1.000000, blendMode:int=2, brightness:float=1.000000, color:color=#ffffffff, scale:float=1.000000, starCount:float=25.000000, starFeather:float=1.000000, starParallax*:vec3=0.000000,0.000000,0.000000, starSize:float=0.100000
+- com.alightcreative.effects.softglow (16x): alpha:float=1.000000, blend:float=0.250000, brightness:float=2.000000, color:color=#ffffffff, contrast:float=0.050000, highlights:float=1.000000, outsideAlpha:float=0.570000, strength:float=0.100000
+- com.alightcreative.effects.squeeze (8x): strength*:float=0.000000
+- com.alightcreative.effects.star (5x): alpha:float=1.000000, blendMode:int=2, brightness:float=5.000000, color:color=#ffffffff, pointCount:float=3.000000, radius:float=2.000000, shine*:float=0.000000
+- com.alightcreative.effects.streaks (40x): alpha:float=1.000000, amode:int=1, angle:float=45.000000, bias:float=0.000000, bmode:int=1, gmode:int=1, rmode:int=1, strength*:float=0.150000
+- com.alightcreative.effects.stripes (53x): amount:float=2.400000, angle*:float=45.000000, color*:color=#ffffa100, phase*:float=0.000000, punchout:bool=false, screenSpace:bool=false, smoothing:float=0.461000, width:float=0.690000
+- com.alightcreative.effects.swing (3x): a1*:float=4.000000, a2*:float=-4.000000, freq:float=6.360000, phase:float=0.000000, type:int=0
+- com.alightcreative.effects.swing2 (17x): a1*:float=-2.500000, a2*:float=0.000000, freq:float=1.550000, phase:float=0.000000, type:int=0
+- com.alightcreative.effects.swirl4 (3x): radius:float=0.230000, strength*:float=0.000000
+- com.alightcreative.effects.textspacing (125x): letterspacing*:float=0.150000, linespacing:float=1.000000
+- com.alightcreative.effects.texttransform (56x): alpha:float=-1.000000, anchor:int=0, angle:float=0.000000, component:int=1, easeIn:float=1.000000, easeOut:float=-1.000000, end:float=1.000000, fillColor:color=#ff00ff00, offset*:vec2=-300.000000,0.000000, overlap:float=3.000000, phase*:float=0.000000, randomOrder:bool=false, scale*:float=2.000000, seed*:float=0.000000, shape:int=0, start*:float=0.000000, stretch:float=0.000000, useFillColor:bool=false
+- com.alightcreative.effects.tile (20x): angle:float=0.000000, mirror:bool=true, phase:float=0.000000, scale*:float=1.000000, vertoffs:bool=false
+- com.alightcreative.effects.timequant (2x): stepsPerSecond:float=9.000000
+- com.alightcreative.effects.transform (16x): alpha:float=1.000000, angle*:float=0.000000, fill:float=0.000000, maskToLayer:bool=false, sample:int=1, scale*:float=1.520000
+- com.alightcreative.effects.turbulentdisplace (1x): direction:int=2, evolution:float=4.620000, intensity*:float=0.250000, octaves:float=1.000000, offs:float=0.000000, position:vec2=64.000000,0.000000, scale*:float=3.320000, screenSpace:bool=false, seed:float=0.000000, stretch:float=0.000000
+- com.alightcreative.effects.turbulentdisplace3 (13x): direction:int=2, evolution:float=4.670000, intensity*:float=0.000000, octaves:float=1.000000, offs:float=0.000000, parr*:vec2=21.000000,0.000000, position:vec2=11.000000,0.000000, scale*:float=0.010000, screenSpace:bool=false, seed:float=0.000000, singleAxis:bool=true, stretch:vec2=0.010000,0.490000
+- com.alightcreative.effects.vignette (1x): feather:float=0.500000, overlaycolor:color=#ff000000, punchout:bool=false, roundness:float=1.500000, scale:float=0.781000, strength:float=0.800000, tint:float=0.200000
+- com.alightcreative.effects.wavewarp2 (39x): a1d:float=0.000000, a2d:float=90.000000, damping*:float=0.000000, dampingOrigin:float=0.500000, dampingSpace:float=0.000000, m1:float=17.100000, m2*:float=0.500000, phase*:float=0.000000, screenSpace:bool=false
+- com.alightcreative.effects.wipe (3x): angle:float=0.000000, end*:float=1.600000, feather:float=8.800000, start:float=0.000000
+- com.alightcreative.effects.wipe2 (47x): angle:float=65.000000, end*:float=1.458000, feather:float=21.700001, start*:float=1.417000
+- com.alightcreative.effects.zoomblur3 (46x): adaptive:bool=true, centerPoint:vec2=-53.000000,0.000000, strength*:float=1.000000
+- com.alightcreative.fourcolorgradient (15x): alpha:float=0.750000, blend:float=1.000000, blendMode:int=0, color1:color=#fff4b446, color2:color=#ff0080ff, color3:color=#ffff1386, color4:color=#ffff0000, offset1:vec2=0.000000,-500.000000, offset2:vec2=500.000000,-500.000000, offset3:vec2=497.000000,0.000000
+- com.alightcreative.glow (1x): alpha:float=0.420000, blendMode:int=2, color:color=#ff3d4cf5, hardness:float=0.640000, radius:float=49.600002
+- com.alightcreative.gradientmap (3x): color1:color=#ff000000, color2:color=#ff000000
+- com.alightcreative.gradientoverlay (3x): alpha:float=0.812000, angle:float=0.000000, blendMode:int=0, color1:color=#ffffffff, color2:color=#ff0015ff, gradType:int=0, offset:vec2=-54.000000,0.000000, scale:float=2.410000
+- com.alightcreative.gradientoverlay2 (10x): alpha:float=0.750000, angle:float=0.000000, blendMode:int=0, color1:color=#ffee5533, color2:color=#ff000000, gradType:int=0, offset:vec2=1971.000000,-35.000000, scale:float=0.680000
+- com.alightcreative.internal.smoothbevel (15x): angle_d:float=45.000000, angle_s*:float=0.000000, color_d:color=#ffffffff, color_s:color=#ff000000, elevation_d:float=0.000000, elevation_s:float=2.200000, intensity_d:float=0.500000, intensity_s:float=0.000000, radius:float=12.000000, spec:float=35.000000
+- com.alightcreative.spectralmap (6x): alpha:float=1.000000, blueColor:color=#ff0000ff, greenColor:color=#ff00ff00, phase*:float=0.000000, redColor:color=#ffff0000, repeat:float=1.000000, reverse:bool=false, saturation:float=0.000000, scaleBrightness:bool=false, squeeze:float=0.000000
+- com.alightcreative.spotcolor2 (1x): choke:float=5.010000, color:color=#FFA697AF, feather:float=0.140000, saturation:float=0.010000, threshold:float=0.330000

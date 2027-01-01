@@ -2,21 +2,21 @@
 name: alight-motion-editing
 description: >-
   Expert Alight Motion 5.0.x vertical (9:16) video editing & XML generator skill for
-  Tittu / Reet2.0. Always builds 1080×1920, 30 fps project XMLs with verified
-  com.alightcreative.* effect IDs, rich color grading filters, stackable visual effects,
-  smooth cubicBezier easing graphs, beat bookmarks, Devanagari/English text overlays,
-  and direct sharing to Alight Motion (Reet2.0 Settings -> Device tools -> Alight Motion XML Studio).
+  Tittu / Reet2.0. Backed by 79 verified com.alightcreative.* effects extracted from
+  real device XML exports, 10 tested pro transition+effect recipes, 7 color grading
+  filters, real pro cubicBezier easing graphs, beat bookmarks, Devanagari/English
+  text overlays, and direct sharing to Alight Motion (Reet2.0 Settings -> Device tools -> Alight Motion XML Studio).
 ---
 
-# Alight Motion Editing & XML Studio Skill
+# Alight Motion Editing & XML Studio Skill (v2 — 79 Verified Effects)
 
 ## Non-Negotiable Defaults (Tittu's Preferences)
 1. **Always 9:16 vertical (`1080×1920`, `30 fps`)** unless explicitly asked otherwise.
 2. **Never ship plain/simple transitions only.** Every XML edit MUST combine:
-   - Smooth **keyframed transitions** with real `cubicBezier` easing graphs
-   - **Color grading filter stack** (temperature, brightness/contrast, saturation/vibrance, soft glow, sharpen, vignette)
-   - **Visual effects** (e.g., `tile` mirror, `motionblur4`, `gaussianblur`, `zoomblur3`, `shake2`, `rgbsep`, `wipe2`, `wavewarp2`, `oscillate3`, `exposure`, `simplestars2`)
-3. **Never guess effect IDs or property names.** Use only verified IDs from [effects-catalog.md](references/effects-catalog.md) (checked against real Alight Motion 5.0.x exports on this phone).
+   - Smooth **keyframed transitions** using real pro `cubicBezier` easing curves
+   - **Color grading filter stack** (temperature, lift/gain color tune, brightness/contrast, saturation/vibrance, soft glow, god rays/streaks/film grain, sharpen, vignette)
+   - **Real visual effects** (`tile` mirror, `motionblur4`, `dblur`, `gaussianblur`, `zoomblur3`, `shake2`, `rgbsep`, `flip3`, `swirl4`, `pinchbulge2`, `circularripple2`, `squeeze`, `swing2`, `wipe2`, `radialwipe`, `wavewarp2`, `turbulentdisplace3`, `pixelate2`, `rays`, `streaks`, `noise3`, `oscillate3`, `exposure`, `simplestars2`)
+3. **Never guess effect IDs or property names.** Use only IDs verified in [effects-catalog.md](references/effects-catalog.md) (79 real effects extracted from 28 real AM 5.0.x device exports).
 4. **Never bypass Alight Motion tamper checks or premium locks.**
 
 ## Exact Alight Motion 5.0.x XML Schema Rules
@@ -30,51 +30,41 @@ description: >-
   ```
 - **Beat markers:** `<bookmark t="3750" />` (ms from start).
 - **Transform children take NO `type` attribute** inside `<transform>`:
-  - `<location>` uses **3 components**: `x,y,0.000000`
-  - `<scale>` uses **2 components**: `sx,sy`
-  - `<rotation>` uses **1 float** (degrees)
-  - `<opacity>` uses **1 float** (`0.0` to `1.0`)
-- **Keyframe timestamps `t` are normalized `[0.000000, 1.000000]`** relative to that layer's own `startTime..endTime`, and MUST be strictly increasing!
-- **Media layers (`<shape fillType="media">`)**: use no-space `file:///storage/emulated/0/...` URIs (e.g., copy photos to `/sdcard/Pictures/Rea/krishna/` or `/sdcard/Pictures/Rea/am-export/`). Always add `mediaFillMode="fill"` and `<property name="size" type="vec2" value="1080.000000,1920.000000" />`.
-- **Colors:** 8-digit lowercase ARGB hex (`#ffRRGGBB`, e.g., `#fffff3d1`).
-- **Fonts:** Prefer built-in Google Fonts (`googlefonts?name=Roboto&amp;weight=700`) so there is no missing-font warning on import. Devanagari text renders cleanly via fallback!
-- **Text readability:** Always include `<shadow direction="outside"><size value="18.000000" /></shadow>`, `textspacing`, `fade`, and optional subtle `com.alightcreative.glow`.
+  - `<location>` = **3 components**: `x,y,0.000000`
+  - `<scale>` = **2 components**: `sx,sy`
+  - `<rotation>` = **1 float** (degrees)
+  - `<opacity>` = **1 float** (`0.0` to `1.0`)
+- **Keyframe `t` values are normalized `[0.000000, 1.000000]`** relative to that layer's own `startTime..endTime`, strictly increasing!
+- **Media layers (`<shape fillType="media">`)**: use no-space `file:///storage/emulated/0/...` URIs, `mediaFillMode="fill"`, and `<property name="size" type="vec2" value="1080.000000,1920.000000" />`.
+- **Blend modes verified in real AM exports:** `screen`, `overlay`, `subtract`, `mask`.
+- **Colors:** 8-digit lowercase ARGB hex (`#ffRRGGBB`).
+- **Fonts:** Use `googlefonts?name=Roboto&amp;weight=700` to avoid missing-font popups; Devanagari renders cleanly via fallback.
+- **Text overlays:** Include `<shadow direction="outside"><size value="18.000000" /></shadow>`, `textspacing`, `fade`, and subtle `com.alightcreative.glow`.
 
-## Essential Editing Graph Curves (`cubicBezier`)
+## Real Pro Easing Curves (Counted Across 2,411 Keyframes)
 | Feel | Curve (`e="..."`) | Best Use |
 | --- | --- | --- |
-| Smooth settle | `cubicBezier 0.42 0.0 0.58 1.0` | Slow zoom, opacity fades, gentle drifts |
-| Fast ease-out / Snap | `cubicBezier 0.16 1.0 0.3 1.0` | Incoming photo punch, text slide-up, wipe reveal |
-| Whip acceleration (in) | `cubicBezier 0.7 0.0 1.0 0.4` | Outgoing zoom punch, whip pan exit, blur spike |
-| Soft entrance | `cubicBezier 0.0 0.0 0.2 1.0` | Fade up, shake decay, blur settle |
+| Fast Snap Out (most used!) | `cubicBezier 0.0 0.78 0.17 1.0` | Incoming zoom settle, wipe reveal, flip land |
+| Punchy Ease Out | `cubicBezier 0.0 0.71 0.18 1.0` | Text slide-up, shake decay, blur clear |
+| Smooth Decel | `cubicBezier 0.0 0.62 0.2 1.0` | Gentle entrance, swirl settle |
+| Whip Exit (accel in) | `cubicBezier 0.82 0.0 1.0 0.29` | Outgoing zoom punch, whip pan exit, blur spike |
+| Hard Pop | `cubicBezier 0.0 1.0 0.18 1.0` | Beat punch, RGB kick, pixel snap |
+| Smooth Cinema | `cubicBezier 0.42 0.0 0.58 1.0` | Slow drift, opacity crossfades, camera float |
 
-## Pro Editing Recipes (Layer + Effect Combos)
-1. **Clean Whip Pan / Shake Transition (Zero Black Borders):**
-   - Always place `com.alightcreative.effects.tile` (`mirror=true`) **before** transform/shake effects.
-   - Add `com.alightcreative.effects.motionblur4` (`tune=2.5–3.0`).
-   - Animate `location` (`540 → -540` out / `1620 → 540` in) + slight `rotation` (`±6.5°`) + `shake2` (`mag: 0 → 78` out / `78 → 0` in).
-2. **Zoom Punch + Blur + Exposure Flash:**
-   - Outgoing layer scales `1.05 → 1.46` with `EASE_IN`, `gaussianblur` `0 → 0.30`, `exposure` `0 → 0.68`.
-   - Incoming layer scales `1.42 → 1.06` with `EASE_SNAP`, `gaussianblur` `0.30 → 0`, `exposure` `0.58 → 0`.
-3. **Golden Diagonal Wipe + Zoom Blur:**
-   - Incoming layer uses `wipe2` (`start: 1.05 → -0.05`, `angle=45`, `feather=24`) + `zoomblur3` (`strength: 0.50 → 0`).
-4. **Spin Zoom + RGB Glitch Kick:**
-   - Outgoing `rotation: 0 → 18°`, incoming `-18° → 0°`, paired with `zoomblur3` (`0.60`) + `rgbsep` (`0.24`).
-5. **Beat-Synced Devotional Floating Look:**
-   - Add subtle `oscillate3` (`freq=0.42`, `mag=14`) or `wavewarp2` (`m1=16`, `m2=0.9`, animated `phase`).
-   - Pair with `softglow` (`#ffffdf9a`, `strength=0.09`) and `vignette` (`scale=0.80`, `strength=0.56`).
+## 10 Tested Transition + Effect Presets
+See full recipes and keyframe timings in [transitions-cookbook.md](references/transitions-cookbook.md):
+1. **Zoom Punch + Blur + Flash** (`gaussianblur`, `exposure`, `motionblur4`)
+2. **Whip Pan + Directional Blur + Shake** (`dblur`, `shake2`, `rotation`, `tile`)
+3. **Golden Wipe + Zoom Blur + God Rays** (`wipe2`, `zoomblur3`, `rays`, `exposure`)
+4. **Spin Zoom + RGB Glitch + Streaks** (`zoomblur3`, `rgbsep`, `streaks`, `rotation`)
+5. **3D Flip + Exposure Flash** (`flip3`, `exposure`, `motionblur4`)
+6. **Swirl Vortex + Pinch/Bulge** (`swirl4`, `pinchbulge2`, `softglow`)
+7. **Circular Ripple + Wave Warp** (`circularripple2`, `wavewarp2`, `gaussianblur`)
+8. **Elastic Squeeze + Swing Bounce** (`squeeze`, `swing2`, `motionblur4`)
+9. **Turbulent Heat + Fractal Glow** (`turbulentdisplace3`, `fractalwarp4`, `exposure`)
+10. **Pixel Mosaic + RGB + Film Grain** (`pixelate2`, `rgbsep`, `shake2`, `noise3`)
 
-## Workflows on This Phone
-1. **Reet2.0 In-App Studio (Android):**
-   - Open **Settings → Device tools → Alight Motion XML Studio**
-   - Source: `app/src/main/java/ai/antigem/data/alightmotion/AlightMotionXmlStudio.kt` & `app/src/main/java/ai/antigem/ui/settings/AlightMotionStudioScreen.kt`
-   - Directly shares 9:16 XML into `com.alightcreative.motion` via `FileProvider`.
-2. **Daily Krishna CLI Generator:**
-   - `node ~/projects/rea-control/krishna-daily-xml.mjs --day <N>` (outputs to `/sdcard/Download/Krishna-15s-<slug>.xml`).
-   - Rotate transitions, color grading packs, and captions every day!
-3. **Validation Before Handing Over Any XML:**
-   - Parse with `xml.etree.ElementTree.parse()`
-   - Confirm `width="1080"`, `height="1920"`, `fps="30"`, exact `totalTime`
-   - Confirm every `<kf t="...">` is in `[0.0, 1.0]` and strictly increasing
-   - Confirm every `fillImage` URI resolves to an existing readable file on disk
-   - Confirm every `<effect id="...">` exists in `references/effects-catalog.md`
+## Validation Rule (Use Real XML DOM Parser — Never Regex!)
+- Always validate with a **real XML parser** (`xml.etree.ElementTree` / `DocumentBuilderFactory`), NEVER regex across self-closing `<location .../>` or `<property .../>` tags!
+- Check: root `<scene>`, `width="1080"`, `height="1920"`, `fps="30"`, exact `totalTime`, unique layer IDs, direct `<kf>` timestamps strictly increasing in `[0.0, 1.0]`, every `fillImage` exists, and every `<effect id="...">` exists in [effects-catalog.md](references/effects-catalog.md).
+- Test all 10 presets before shipping changes to `AlightMotionXmlStudio.kt`.
