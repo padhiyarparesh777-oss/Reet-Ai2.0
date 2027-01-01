@@ -55,6 +55,15 @@ object PetAppControl {
         _recentActions.value = emptyList()
     }
 
+    /** Toggles Jarvis Autopilot across all chats and returns (newState, affectedCount). */
+    fun toggleAutopilotAll(): Pair<Boolean, Int> {
+        val turnOn = !JarvisManagers.isAnyAutopilotOn()
+        if (turnOn) JarvisPreferences.enabled.set(true)
+        val count = JarvisManagers.setAutopilotAll(turnOn)
+        record("jarvis_autopilot_all", "${if (turnOn) "on" else "off"} count=$count", true)
+        return turnOn to count
+    }
+
     private fun extractMcpText(res: JSONObject): String {
         val arr = res.optJSONArray("content") ?: return res.toString()
         val parts = mutableListOf<String>()
@@ -123,7 +132,7 @@ Key tools:
 - jarvis_ide_list_projects: {} | jarvis_ide_open_project: {"project":string} | jarvis_ide_open_file: {"file":string} | jarvis_ide_search_code: {"query":string}
 - theme_list: {} | theme_set_mode: {"mode":system|light|dark} | theme_apply: {"id"?:string, "monet"?:bool, "palette"?:string, "accent"?:string, "pure_black"?:bool}
 - notes_list: {} | notes_get: {"id"?:string, "latest"?:bool} | notes_create: {"title":string, "text"?:string, "items"?:[string]}
-- pet_get_settings: {} | pet_set_setting: {"key":string, "value":string} (voiceEnabled, voicePitch, voiceRate, voiceEngine, petAiBackend, autoAnnounceDone, autoAuditOnFinish, aiDeepAudit, autoSwitchAccountOnQuota, autoSwitchThresholdPct, liveScreenWatch, autoShareOnCall, checkInHours, checkInQuietHours, dailyLearnEnabled, tittuProfile, tapAction, longPressOpenApp, outside, wander, size, opacity, directAppControl)
+- pet_get_settings: {} | pet_set_setting: {"key":string, "value":string} (voiceEnabled, voicePitch, voiceRate, voiceEngine, petAiBackend, autoAnnounceDone, autoAuditOnFinish, aiDeepAudit, autoSwitchAccountOnQuota, autoSwitchThresholdPct, liveScreenWatch, autoShareOnCall, checkInHours, checkInQuietHours, dailyLearnEnabled, tittuProfile, tapAction, longPressAutopilot, longPressOpenApp, outside, wander, size, opacity, directAppControl)
 
 Rules:
 - When Tittu asks about a chat error/log/problem, ALWAYS call app_read_last_chat_logs or jarvis_read_chat(include_tools=true) first before answering.
@@ -480,6 +489,7 @@ Rules:
             .put("checkInHours", s.checkInHours)
             .put("checkInQuietHours", s.checkInQuietHours)
             .put("dailyLearnEnabled", s.dailyLearnEnabled)
+            .put("longPressAutopilot", s.longPressAutopilot)
             .put("longPressOpenApp", s.longPressOpenApp)
             .put("outside", s.outside)
             .put("wander", s.wander)
@@ -523,6 +533,7 @@ Rules:
                 "checkInHours" -> value.toIntOrNull()?.let { v -> val c = v.coerceIn(0, 24); rescheduleCheckIn = c; s.copy(checkInHours = c) } ?: run { err = "Use 0-24"; s }
                 "checkInQuietHours" -> boolVal?.let { s.copy(checkInQuietHours = it) } ?: run { err = "Use true/false"; s }
                 "dailyLearnEnabled" -> boolVal?.let { rescheduleDailyLearn = it; s.copy(dailyLearnEnabled = it) } ?: run { err = "Use true/false"; s }
+                "longPressAutopilot" -> boolVal?.let { s.copy(longPressAutopilot = it) } ?: run { err = "Use true/false"; s }
                 "longPressOpenApp" -> boolVal?.let { s.copy(longPressOpenApp = it) } ?: run { err = "Use true/false"; s }
                 "outside" -> boolVal?.let { s.copy(outside = it) } ?: run { err = "Use true/false"; s }
                 "wander" -> boolVal?.let { s.copy(wander = it) } ?: run { err = "Use true/false"; s }

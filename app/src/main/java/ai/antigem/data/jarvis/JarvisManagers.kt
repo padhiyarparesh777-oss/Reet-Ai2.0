@@ -307,6 +307,9 @@ object JarvisManagers {
     /** Count of Jarvis managers currently running with autopilot ON. */
     fun autopilotActiveCount(): Int = _managers.value.values.count { it.mission.autopilot && it.mission.isActive }
 
+    /** True when any Jarvis manager (even before a mission is set) has autopilot switched ON. */
+    fun isAnyAutopilotOn(): Boolean = _managers.value.values.any { it.mission.autopilot }
+
     /** Something moved (a task finished, the user wrote): the autopilot's patience starts over. */
     fun resetNudges(key: String) {
         if ((_managers.value[key]?.mission?.nudges ?: 0) == 0) return

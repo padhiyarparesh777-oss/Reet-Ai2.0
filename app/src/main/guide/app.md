@@ -89,6 +89,10 @@ In **Settings → Appearance → Pets**, turn on **Show pet**. Open **Outside th
 
 If Jarvis settings open, enable **Turn on Jarvis** and **Floating button & voice**, then try again. Tap **Allow** on the microphone notice and grant access in Android. You can leave the separate Jarvis overlay off. Finish any active voice call before talking to Jarvis.
 
+## Toggle Jarvis Autopilot from the pet
+
+Long-press the pet (in-app or floating over other apps) to trigger Jarvis Autopilot **ON** or **OFF** across all chats. A haptic pulse and speech bubble confirm the new state. To switch long-press back to opening Reet2.0 or the pet menu, open **Settings → Appearance → Pets** and turn off **Long-press toggles Jarvis Autopilot**. The pet menu also includes a **Start Jarvis Autopilot** / **Autopilot ON · Tap to stop** button.
+
 ## New chat, agent and project
 Start a new chat with the new conversation button or the sidebar. Choose the agent before sending the first message. A conversation keeps its agent. To enable a missing one, open Settings → Agents → Manage agents. Open Settings → Chat & navigation → Agent picker. Choose **Compact** for a menu or **Icon row** to switch agents directly. Swipe the row sideways for more agents. Turn on **Use color in the icon row** for full-color agent badges. The Compact menu always uses color. The examples show both layouts without switching your chat. Status dots keep their colors in either style.
 Choose the project from the header before starting. In an existing chat the project row can show status instead. Changing a folder in the editor does not move a running conversation. Check the project and execution host before suggesting file paths.

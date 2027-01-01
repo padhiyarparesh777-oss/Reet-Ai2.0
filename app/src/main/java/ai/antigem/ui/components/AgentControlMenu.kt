@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Autorenew
 import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
@@ -118,9 +119,21 @@ internal fun AgentControlMenu(
         }
     }
     if (LocalShowControlChips.current) {
+        val managers by ai.antigem.data.jarvis.JarvisManagers.managers.collectAsState()
+        val autopilotOn = remember(managers) { managers.values.any { it.mission.autopilot } }
         key(choices, agent) {
             val chips = remember { AgentMenuScope(choices, null, agent) }
-            ControlChipRow { chips.content() }
+            ControlChipRow {
+                chips.content()
+                AgentControlChip(
+                    order = ChipOrder.Extra,
+                    icon = Icons.Filled.Autorenew,
+                    text = if (autopilotOn) L.jarvis.commandCenter.autopilotOn else L.jarvis.commandCenter.autopilot,
+                    checked = autopilotOn
+                ) {
+                    ai.antigem.ui.components.pet.PetAppControl.toggleAutopilotAll()
+                }
+            }
         }
     }
     ChatDropdownMenu(

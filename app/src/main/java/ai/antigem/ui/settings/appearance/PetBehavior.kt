@@ -1684,10 +1684,17 @@ internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
         )
         SettingsRule()
         SettingsSwitch(
+            "Long-press toggles Jarvis Autopilot",
+            s.longPressAutopilot,
+            { v -> update { it.copy(longPressAutopilot = v) } },
+            hint = "ON: Long-press the pet to turn Jarvis Autopilot ON or OFF across all chats (OFF falls back to the option below)"
+        )
+        SettingsRule()
+        SettingsSwitch(
             "Long-press opens Reet2.0 app",
             s.longPressOpenApp,
             { v -> update { it.copy(longPressOpenApp = v) } },
-            hint = "ON: Single-tap = Mic ON/OFF • Double-tap = Mini Window • Long-press = Open Reet2.0"
+            hint = "Used when Autopilot long-press is OFF. OFF opens the Pet menu (which also has the Autopilot toggle)."
         )
         SettingsRule()
         Text(

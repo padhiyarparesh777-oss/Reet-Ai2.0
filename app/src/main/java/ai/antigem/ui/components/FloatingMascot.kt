@@ -212,6 +212,8 @@ private fun FloatingPet(
     val opacity = settings.opacity
     val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
     val callCaptionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+    val managers by ai.antigem.data.jarvis.JarvisManagers.managers.collectAsState()
+    val autopilotOn = remember(managers) { managers.values.any { it.mission.autopilot } }
     val tapScope = rememberCoroutineScope()
     var tapCount by remember { mutableIntStateOf(0) }
     var tapJob by remember { mutableStateOf<Job?>(null) }
@@ -297,18 +299,23 @@ private fun FloatingPet(
                                 onLongPress = {
                                     tapJob?.cancel()
                                     tapCount = 0
-                                    val openApp = settings.longPressOpenApp &&
-                                        !(settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active)
-                                    if (openApp) {
-                                        runCatching {
-                                            context.startActivity(
-                                                android.content.Intent(context, ai.antigem.MainActivity::class.java).apply {
-                                                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                                                }
-                                            )
+                                    val inCallControls = settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active
+                                    when {
+                                        settings.longPressAutopilot && !inCallControls -> {
+                                            if (tuning.haptics) haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                            val (on, _) = ai.antigem.ui.components.pet.PetAppControl.toggleAutopilotAll()
+                                            sim.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
                                         }
-                                    } else {
-                                        sim.onLongPress()
+                                        settings.longPressOpenApp && !inCallControls -> {
+                                            runCatching {
+                                                context.startActivity(
+                                                    android.content.Intent(context, ai.antigem.MainActivity::class.java).apply {
+                                                        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                                                    }
+                                                )
+                                            }
+                                        }
+                                        else -> sim.onLongPress()
                                     }
                                 }
                             )
@@ -407,6 +414,12 @@ private fun FloatingPet(
                         sim.menuOpen = false
                         ai.antigem.data.voice.AgyVoiceCall.end()
                         sim.say("Call ended", 1.5f, force = true)
+                    },
+                    autopilotOn = autopilotOn,
+                    onToggleAutopilot = {
+                        sim.menuOpen = false
+                        val (on, _) = ai.antigem.ui.components.pet.PetAppControl.toggleAutopilotAll()
+                        sim.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
                     }
                 )
             }
@@ -660,6 +673,8 @@ internal fun PetMenu(
     onLiveCall: (() -> Unit)? = null,
     screenShareOn: Boolean = false,
     onToggleScreenShare: (() -> Unit)? = null,
+    autopilotOn: Boolean = false,
+    onToggleAutopilot: (() -> Unit)? = null,
     callActive: Boolean = false,
     callMuted: Boolean = false,
     callSpeakerEmoji: String = "🔊",
@@ -705,6 +720,28 @@ internal fun PetMenu(
                 if (onLiveCall == null) onTalk?.let { MascotMenuChip("🎙️", L.attention.pet.talk, it) }
                 onOpenChat?.let { MascotMenuChip("💬", L.attention.pet.openChat, it) }
                 if (onTypeChat == null && onLiveCall == null) onFloat?.let { MascotMenuChip("🪟", L.attention.pet.float, it) }
+            }
+        }
+        onToggleAutopilot?.let {
+            Row(
+                modifier = Modifier
+                    .size(width = 226.dp, height = 38.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(if (autopilotOn) Color(0xFFE0F7FA) else Color.Transparent)
+                    .clickable(onClick = it)
+                    .padding(horizontal = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(if (autopilotOn) "⚡" else "🤖", fontSize = 14.sp, lineHeight = 16.sp)
+                Text(
+                    if (autopilotOn) "Autopilot ON · Tap to stop" else "Start Jarvis Autopilot",
+                    color = if (autopilotOn) Color(0xFF006064) else MascotText,
+                    fontSize = 11.5.sp,
+                    lineHeight = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1
+                )
             }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {

@@ -111,8 +111,8 @@ fun JarvisCommandStrip(chatId: String, onOpenChat: (String) -> Unit, toolsMissin
         active.isNotEmpty() -> L.jarvis.commandCenter.tasksWorking(active.size)
         mission.status == "done" -> L.jarvis.commandCenter.missionComplete
         mission.status == "paused" -> L.jarvis.commandCenter.missionPaused
-        mission.isEmpty -> L.jarvis.commandCenter.giveMeABigJobI
         mission.autopilot -> L.jarvis.commandCenter.autopilotOnKeepsGoingUntilDone
+        mission.isEmpty -> L.jarvis.commandCenter.giveMeABigJobI
         else -> L.jarvis.commandCenter.waitingForYou
     }
 
@@ -161,10 +161,8 @@ fun JarvisCommandStrip(chatId: String, onOpenChat: (String) -> Unit, toolsMissin
                     JarvisManagers.setSpeak(key, !m.speak)
                 }
             }
-            if (!mission.isEmpty) {
-                ToggleChip(if (mission.autopilot) L.jarvis.commandCenter.autopilotOn else L.jarvis.commandCenter.autopilot, Icons.Filled.Autorenew, mission.autopilot) {
-                    JarvisManagers.setAutopilot(key, !mission.autopilot)
-                }
+            ToggleChip(if (mission.autopilot) L.jarvis.commandCenter.autopilotOn else L.jarvis.commandCenter.autopilot, Icons.Filled.Autorenew, mission.autopilot) {
+                JarvisManagers.setAutopilot(key, !mission.autopilot)
             }
             active.forEach { t -> TaskPill(t) { onOpenChat(t.id) } }
             if (active.isEmpty() && mine.isNotEmpty()) {

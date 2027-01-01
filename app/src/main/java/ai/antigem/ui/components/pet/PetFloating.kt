@@ -51,6 +51,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.TransformOrigin
@@ -864,6 +865,8 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
+        val managers by ai.antigem.data.jarvis.JarvisManagers.managers.collectAsState()
+        val autopilotOn = remember(managers) { managers.values.any { it.mission.autopilot } }
         val audioChip = PetVoiceChat.callAudioChip(callState.audioOutput)
         Box(
             Modifier
@@ -950,6 +953,13 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                             }
                         }
                         follow(ses)
+                    },
+                    autopilotOn = autopilotOn,
+                    onToggleAutopilot = {
+                        s.menuOpen = false
+                        val (on, _) = PetAppControl.toggleAutopilotAll()
+                        s.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
+                        follow(ses)
                     }
                 )
             }
@@ -983,15 +993,23 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         private val longPress = Runnable {
             longFired = true
             tapCount = 0
-            val openApp = ses.settings.longPressOpenApp &&
-                !(ses.settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active)
-            if (openApp) {
-                if (sim.tuning.haptics) {
-                    performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            val inCallControls = ses.settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active
+            when {
+                ses.settings.longPressAutopilot && !inCallControls -> {
+                    if (sim.tuning.haptics) {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    val (on, _) = PetAppControl.toggleAutopilotAll()
+                    sim.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
+                    follow(ses)
                 }
-                hopThenOpen(sim, float = false)
-            } else {
-                sim.onLongPress(GLANCE_S)
+                ses.settings.longPressOpenApp && !inCallControls -> {
+                    if (sim.tuning.haptics) {
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                    }
+                    hopThenOpen(sim, float = false)
+                }
+                else -> sim.onLongPress(GLANCE_S)
             }
         }
         private val flushTaps = Runnable {

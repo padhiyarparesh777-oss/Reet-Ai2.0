@@ -29,6 +29,8 @@ data class PetSettings(
     val outside: Boolean = true,
     val outsideWhen: Int = OUTSIDE_ALWAYS,
     val outsideDoubleTap: Int = TAP_FLOAT,
+    /** Long-press on the pet directly toggles Jarvis Autopilot ON/OFF across all chats. */
+    val longPressAutopilot: Boolean = true,
     /** Long-press opens the full Reet2.0 app (off = shows the classic pet menu). */
     val longPressOpenApp: Boolean = true,
     /** Cute spoken replies from the pet (uses secondary/free TTS engine; Antigravity live call stays untouched). */
@@ -166,6 +168,7 @@ data class PetSettings(
         put("outside", outside)
         put("outsideWhen", outsideWhen)
         put("outsideTap", outsideDoubleTap)
+        put("longAutopilot", longPressAutopilot)
         put("longOpenApp", longPressOpenApp)
         put("voiceOn", voiceEnabled)
         put("voicePitch", voicePitch.toDouble())
@@ -303,6 +306,7 @@ data class PetSettings(
                     // Default double-tap opens the mini floating window.
                     outsideDoubleTap = (o.opt("outsideTap") as? Int)
                         ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_FLOAT,
+                    longPressAutopilot = o.optBoolean("longAutopilot", true),
                     longPressOpenApp = o.optBoolean("longOpenApp", true),
                     voiceEnabled = o.optBoolean("voiceOn", true),
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
