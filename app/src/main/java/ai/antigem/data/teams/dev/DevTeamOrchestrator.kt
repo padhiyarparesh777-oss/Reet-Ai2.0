@@ -10,6 +10,7 @@ import ai.antigem.data.teams.TeamCore
 import ai.antigem.data.teams.TeamJson
 import ai.antigem.data.teams.engine.EngineRunner
 import ai.antigem.data.teams.engine.EngineSession
+import ai.antigem.data.teams.health.MemberHealth
 import ai.antigem.data.teams.mcp.TeamTools
 import ai.antigem.data.teams.run.TurnRunner
 import ai.antigem.data.teams.safety.TeamNeeds
@@ -299,10 +300,10 @@ object DevTeamOrchestrator {
             val leaderReachable = DevModelRouter.isAgentReachable(c.vm, leader)
             val execReachable = DevModelRouter.isAgentReachable(c.vm, executor)
             if (!leaderReachable) {
-                run = appendLog(run, "WARN", leader.name, "", "${leader.label()} is ${DevModelRouter.agentStatusLabel(c.vm, leader)}. Will try available fallback where possible.")
+                run = appendLog(run, "WARN", leader.name, "", "${MemberHealth.agentName(leader)} is ${DevModelRouter.agentStatusLabel(c.vm, leader)}. Will try available fallback where possible.")
             }
             if (!execReachable) {
-                error("${executor.label()} executor is ${DevModelRouter.agentStatusLabel(c.vm, executor)}. Ensure it is enabled and online.")
+                error("${MemberHealth.agentName(executor)} executor is ${DevModelRouter.agentStatusLabel(c.vm, executor)}. Ensure it is enabled and online.")
             }
             persist(run)
 
@@ -311,7 +312,7 @@ object DevTeamOrchestrator {
             run = setStage(run, DevStage.ANALYZING, leader.name, DevRole.ANALYSIS)
             DevVoiceReporter.speakProgress("Analyzing request started.", cfg)
             val analysisPrompt = buildString {
-                appendLine("You are the AI Team Leader (${leader.label()}) for Reet AI 2.0 Autonomous Development Team.")
+                appendLine("You are the AI Team Leader (${MemberHealth.agentName(leader)}) for Reet AI 2.0 Autonomous Development Team.")
                 appendLine("Analyze this user development request thoroughly. Do NOT modify files.")
                 appendLine("Return concise sections: SUMMARY, SCOPE, RISKS, KEY_QUESTIONS_OR_ASSUMPTIONS.")
                 appendLine()
@@ -345,7 +346,7 @@ object DevTeamOrchestrator {
             run = awaitIfPaused(runId, run)
             run = setStage(run, DevStage.PLANNING, leader.name, DevRole.PLANNING)
             val planPrompt = buildString {
-                appendLine("You are the AI Team Leader & Architect (${leader.label()}). Do NOT modify files.")
+                appendLine("You are the AI Team Leader & Architect (${MemberHealth.agentName(leader)}). Do NOT modify files.")
                 appendLine("Create a minimal, safe technical plan that preserves existing working code and follows repository conventions.")
                 appendLine("Return sections: APPROACH, FILES_TO_CHANGE, DEPENDENCIES, EDGE_CASES, VERIFICATION_PLAN.")
                 appendLine()
@@ -382,8 +383,8 @@ object DevTeamOrchestrator {
             run = awaitIfPaused(runId, run)
             run = setStage(run, DevStage.IMPROVING_PROMPT, leader.name, DevRole.PROMPT_ENGINEERING)
             val specPrompt = buildString {
-                appendLine("You are a senior Prompt Engineer (${leader.label()}). Do NOT edit files.")
-                appendLine("Rewrite the user's request into a crystal-clear, executable technical specification for ${executor.label()} (the Code Executor).")
+                appendLine("You are a senior Prompt Engineer (${MemberHealth.agentName(leader)}). Do NOT edit files.")
+                appendLine("Rewrite the user's request into a crystal-clear, executable technical specification for ${MemberHealth.agentName(executor)} (the Code Executor).")
                 appendLine("Preserve existing working behavior. Be concrete: exact file paths, function/class changes, edge cases, safety constraints, and acceptance checks.")
                 appendLine()
                 appendLine("Original request:\n$userRequest")
@@ -433,9 +434,9 @@ object DevTeamOrchestrator {
 
                 // 5. IMPLEMENTING (Executor)
                 run = setStage(run, DevStage.IMPLEMENTING, executor.name, DevRole.IMPLEMENTATION)
-                DevVoiceReporter.speakProgress("${executor.label()} implementation iteration $iteration started.", cfg)
+                DevVoiceReporter.speakProgress("${MemberHealth.agentName(executor)} implementation iteration $iteration started.", cfg)
                 val implPrompt = buildString {
-                    appendLine("You are ${executor.label()}, the primary Code Executor in Reet AI 2.0 Autonomous Development Team.")
+                    appendLine("You are ${MemberHealth.agentName(executor)}, the primary Code Executor in Reet AI 2.0 Autonomous Development Team.")
                     appendLine("Workspace: $workspacePath")
                     appendLine("Follow existing architecture and conventions. Do NOT blindly rewrite working code.")
                     appendLine("NEVER perform destructive commands, production deploys, or expose credentials without explicit approval.")
@@ -474,8 +475,8 @@ object DevTeamOrchestrator {
                 run = awaitIfPaused(runId, run)
                 run = setStage(run, DevStage.AUDITING, leader.name, DevRole.CODE_REVIEW)
                 val auditPrompt = buildString {
-                    appendLine("You are the Code Auditor & Reviewer (${leader.label()}). Do NOT modify files.")
-                    appendLine("Audit ${executor.label()}'s changes against the user's request and specification.")
+                    appendLine("You are the Code Auditor & Reviewer (${MemberHealth.agentName(leader)}). Do NOT modify files.")
+                    appendLine("Audit ${MemberHealth.agentName(executor)}'s changes against the user's request and specification.")
                     appendLine("Check for: bugs, regressions, missing imports/wiring, security flaws, credential leaks, and broken existing behavior.")
                     appendLine("Start your reply strictly with either:")
                     appendLine("VERDICT: PASS")
@@ -540,8 +541,8 @@ object DevTeamOrchestrator {
                 run = awaitIfPaused(runId, run)
                 run = setStage(run, DevStage.CORRECTING, leader.name, DevRole.DEBUGGING)
                 val fixPrompt = buildString {
-                    appendLine("You are the Lead Debugger (${leader.label()}). Do NOT edit files.")
-                    appendLine("Generate focused, exact correction instructions for ${executor.label()} to fix ONLY the issues and/or failing verification checks below.")
+                    appendLine("You are the Lead Debugger (${MemberHealth.agentName(leader)}). Do NOT edit files.")
+                    appendLine("Generate focused, exact correction instructions for ${MemberHealth.agentName(executor)} to fix ONLY the issues and/or failing verification checks below.")
                     appendLine()
                     appendLine("Original request: $userRequest")
                     appendLine("Audit verdict: ${run.reviewVerdict}")
