@@ -926,6 +926,13 @@ object PetVoiceChat {
         val directAppIntent = settings.directAppControl &&
             Regex("""\b(setting|settings|log|logs|error|errors|issue|issues|problem|solution|fix|theme|font|bubble|chat|chats|audit|quota|usage|model|models|agent|note|notes|todo|project|file|approval|approvals|permission|permissions|status|health|screen)\b""")
                 .containsMatchIn(lower)
+        // If dual-agent mode is enabled in the Pet, dispatch Antigravity + OpenCode parallel review together!
+        if (PetDualAgentCoordinator.enabled.value) {
+            showBubble("AGY + OpenCode dono start ho rahe hain... ⚡", 3500L)
+            val dualReply = PetDualAgentCoordinator.dispatch(userText)
+            replyAndSpeak(dualReply, settings)
+            return
+        }
         // If user explicitly picked a dedicated Pet AI backend (not AUTO), honor it directly instead of Jarvis hijacking.
         if (!directAppIntent && settings.petAiBackend == AI_AUTO && settings.useJarvisBrain && JarvisController.isAttached && JarvisPreferences.enabled.value) {
             val agentReady = ctx != null && ensureJarvisAgent(ctx) != null

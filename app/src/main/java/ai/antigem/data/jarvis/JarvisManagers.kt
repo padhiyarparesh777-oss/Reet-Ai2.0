@@ -271,6 +271,42 @@ object JarvisManagers {
 
     fun setAutopilot(key: String, on: Boolean) = update(key) { it.copy(mission = it.mission.copy(autopilot = on, nudges = 0, status = if (on && it.mission.status != "active") "active" else it.mission.status)) }
 
+    /** Enables or disables autopilot across all registered Jarvis managers (plus the active voice/text chats). */
+    @Synchronized
+    fun setAutopilotAll(on: Boolean): Int {
+        val keys = linkedSetOf(VOICE)
+        keys.addAll(_managers.value.keys)
+        keys.addAll(textKeys())
+        if (on) {
+            runCatching {
+                val vm = JarvisController.vm
+                vm.allConversations.value
+                    .filter { !it.archived && !JarvisPreferences.isJarvisChat(it.id) }
+                    .forEach { conv ->
+                        if (conv.id.isNotBlank() && !keys.contains(conv.id)) {
+                            registerTextChat(conv.id, conv.agent, speak = false)
+                            keys.add(conv.id)
+                        }
+                    }
+            }
+        }
+        keys.forEach { key ->
+            val cur = _managers.value[key] ?: Manager(key)
+            _managers.value = _managers.value + (key to cur.copy(
+                mission = cur.mission.copy(
+                    autopilot = on,
+                    nudges = 0,
+                    status = if (on && cur.mission.status != "active") "active" else cur.mission.status
+                )
+            ))
+        }
+        save()
+        return keys.size
+    }
+
+    /** Count of Jarvis managers currently running with autopilot ON. */
+    fun autopilotActiveCount(): Int = _managers.value.values.count { it.mission.autopilot && it.mission.isActive }
+
     /** Something moved (a task finished, the user wrote): the autopilot's patience starts over. */
     fun resetNudges(key: String) {
         if ((_managers.value[key]?.mission?.nudges ?: 0) == 0) return

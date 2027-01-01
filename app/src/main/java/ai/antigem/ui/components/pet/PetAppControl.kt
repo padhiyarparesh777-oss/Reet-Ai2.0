@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.jarvis.JarvisController
+import ai.antigem.data.jarvis.JarvisManagers
 import ai.antigem.data.jarvis.JarvisMcp
 import ai.antigem.data.jarvis.JarvisPreferences
 import ai.antigem.data.jarvis.JarvisText
@@ -281,6 +282,46 @@ Rules:
         }
 
         // 7) Live app status / health / usage / approvals
+        // 6.5) Jarvis Autopilot mode across ALL chats (right inside Pet)
+        if (Regex("""\b(autopilot|auto\s*pilot)\b""").containsMatchIn(t)) {
+            when {
+                Regex("""\b(status|check|kitne|kitni|state)\b""").containsMatchIn(t) -> {
+                    val active = JarvisManagers.autopilotActiveCount()
+                    return "Jarvis autopilot abhi $active chats pe ON hai Tittu!"
+                }
+                Regex("""\b(off|disable|band|stop|hatao)\b""").containsMatchIn(t) -> {
+                    val n = JarvisManagers.setAutopilotAll(false)
+                    record("jarvis_autopilot_all", "off count=$n", true)
+                    return "Saari chats ($n) pe Jarvis autopilot OFF kar diya Tittu!"
+                }
+                else -> {
+                    JarvisPreferences.enabled.set(true)
+                    val n = JarvisManagers.setAutopilotAll(true)
+                    record("jarvis_autopilot_all", "on count=$n", true)
+                    return "Jarvis autopilot mode ON! Ab saari $n chats autopilot pe chalengi Tittu!"
+                }
+            }
+        }
+
+        // 6.6) Dual-agent mode: Antigravity + OpenCode parallel code review inside Pet
+        if (Regex("""\b(dual\s+(?:agent\s+)?mode|do\s+agents?\s+saath|two\s+agents?|antigravity\s+(?:and|aur|plus|\+)\s+opencode)\b""").containsMatchIn(t)) {
+            return when {
+                Regex("""\b(status|check|state)\b""").containsMatchIn(t) -> PetDualAgentCoordinator.statusSummary()
+                Regex("""\b(off|disable|band|stop|hatao)\b""").containsMatchIn(t) -> {
+                    record("pet_dual_agent", "off", true)
+                    PetDualAgentCoordinator.setEnabled(false)
+                }
+                else -> {
+                    record("pet_dual_agent", "on", true)
+                    PetDualAgentCoordinator.setEnabled(true)
+                }
+            }
+        }
+        if (Regex("""\bopencode\s+(?:se\s+)?(?:code\s+)?review\b|\bcode\s+review\s+(?:with|using|by|from)\s+opencode\b""").containsMatchIn(t)) {
+            record("pet_opencode_review", "dispatch", true)
+            return PetDualAgentCoordinator.dispatchOpenCodeReview(raw)
+        }
+
         if (Regex("""\b(app\s+status|kya\s+chal\s+raha\s+hai|running\s+chats?|active\s+status)\b""").containsMatchIn(t)) {
             val vm = JarvisController.vm
             val running = vm.allConversations.value.count { !it.archived && (it.isRunning || it.notFullyIdle) }

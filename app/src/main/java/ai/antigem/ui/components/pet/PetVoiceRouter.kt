@@ -1,9 +1,14 @@
 package ai.antigem.ui.components.pet
 
+import android.Manifest
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.CallLog
+import android.telecom.TelecomManager
 import android.util.Log
+import androidx.core.content.ContextCompat
 
 /**
  * Unified Pet command router bringing all VoicePilot capabilities directly into Reet2.0:
@@ -30,7 +35,37 @@ object PetVoiceRouter {
             }
             PetCommandAction.CALL -> {
                 val query = cmd.contact?.takeIf { it.isNotBlank() } ?: return "Kisko call karna hai Tittu?"
-                handleCall(context, query)
+                handleCall(context, query, speaker = false)
+            }
+            PetCommandAction.CALL_SPEAKER -> {
+                val query = cmd.contact?.takeIf { it.isNotBlank() } ?: return "Kisko speaker pe call karna hai Tittu?"
+                handleCall(context, query, speaker = true)
+            }
+            PetCommandAction.WHATSAPP_CALL -> {
+                val query = cmd.contact?.takeIf { it.isNotBlank() } ?: return "Kisko WhatsApp call karna hai Tittu?"
+                handleWhatsAppCall(context, query, video = false)
+            }
+            PetCommandAction.WHATSAPP_VIDEO_CALL -> {
+                val query = cmd.contact?.takeIf { it.isNotBlank() } ?: return "Kisko video call karna hai Tittu?"
+                handleWhatsAppCall(context, query, video = true)
+            }
+            PetCommandAction.OPEN_DIALER -> {
+                runCatching {
+                    context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    "Dialer khol diya Tittu!"
+                }.getOrElse { "Dialer open nahi ho paya." }
+            }
+            PetCommandAction.CALL_LOG -> {
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, CallLog.Calls.CONTENT_URI).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    context.startActivity(intent)
+                    "Call log khol diya Tittu!"
+                }.getOrElse {
+                    runCatching {
+                        context.startActivity(Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                        "Call log seedha nahi khula — dialer khol diya Tittu!"
+                    }.getOrElse { "Call log open nahi ho paya." }
+                }
             }
             PetCommandAction.SEND_MESSAGE -> {
                 val query = cmd.contact?.takeIf { it.isNotBlank() } ?: return "Kisko message bhejna hai Tittu?"
@@ -63,14 +98,43 @@ object PetVoiceRouter {
         return null
     }
 
-    private fun handleCall(context: Context, query: String): String {
+    private val EMERGENCY_NUMBERS = setOf("100", "101", "102", "108", "112", "911", "999")
+
+    fun hasCallPermission(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED
+
+    /** Places a direct call when CALL_PHONE is granted (never for emergency numbers), else opens the dialer safely. */
+    fun dialOrCall(context: Context, phone: String, speaker: Boolean = false, label: String = phone): String {
+        val clean = phone.filter { it.isDigit() || it == '+' }
+        if (clean.isEmpty()) return "Valid phone number nahi mila."
+        val isEmergency = clean.removePrefix("+") in EMERGENCY_NUMBERS
+        val canDirect = hasCallPermission(context) && !isEmergency
+        val action = if (canDirect) Intent.ACTION_CALL else Intent.ACTION_DIAL
+        return runCatching {
+            val intent = Intent(action, Uri.parse(PetDeepLinks.tel(clean))).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                if (speaker) putExtra(TelecomManager.EXTRA_START_CALL_WITH_SPEAKERPHONE, true)
+            }
+            context.startActivity(intent)
+            when {
+                canDirect && speaker -> "$label ko speaker pe direct call laga rahi hoon!"
+                canDirect -> "$label ko direct call laga rahi hoon!"
+                isEmergency -> "$label emergency number hai — dialer khol diya, khud Call dabao!"
+                else -> "$label ka dialer khol diya — direct call ke liye App Info mein Phone permission allow kar dena!"
+            }
+        }.getOrElse {
+            runCatching {
+                context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(PetDeepLinks.tel(clean))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                "$label ka dialer khol diya Tittu!"
+            }.getOrElse { "Call open nahi ho paya." }
+        }
+    }
+
+    private fun handleCall(context: Context, query: String, speaker: Boolean): String {
         return when (val r = PetContactResolver.resolve(context, query)) {
             is PetContactResult.Unique -> {
                 val phone = r.candidate.primaryPhoneE164 ?: return "${r.candidate.displayName} ka number save nahi hai."
-                runCatching {
-                    context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse(PetDeepLinks.tel(phone))).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-                    "${r.candidate.displayName} ($phone) ka dialer khol diya — Call button dabao!"
-                }.getOrElse { "Dialer open nahi ho paya." }
+                dialOrCall(context, phone, speaker = speaker, label = r.candidate.displayName)
             }
             is PetContactResult.Ambiguous -> {
                 val names = r.candidates.joinToString(", ") { it.displayName }
@@ -79,6 +143,36 @@ object PetVoiceRouter {
             PetContactResult.NoMatch -> {
                 if (!PetContactResolver.hasPermission(context)) {
                     "Contacts permission allow karo (Settings → Pets → Connection Hub) taaki $query dhundh sakun!"
+                } else {
+                    "$query contacts mein nahi mila Tittu."
+                }
+            }
+        }
+    }
+
+    private fun handleWhatsAppCall(context: Context, query: String, video: Boolean): String {
+        return when (val r = PetContactResolver.resolve(context, query)) {
+            is PetContactResult.Unique -> {
+                val phone = r.candidate.primaryPhoneE164 ?: return "${r.candidate.displayName} ka number save nahi hai."
+                val pkg = PetAppTargets.PACKAGES[PetAppTargets.WHATSAPP]?.firstOrNull { isInstalled(context, it) }
+                    ?: return "WhatsApp installed nahi hai Tittu!"
+                val kind = if (video) "video call" else "voice call"
+                runCatching {
+                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(PetDeepLinks.whatsappWeb(phone, ""))).apply {
+                        setPackage(pkg)
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(intent)
+                    "${r.candidate.displayName} ki WhatsApp chat khol di — upar $kind icon tap kar do!"
+                }.getOrElse { "WhatsApp $kind open nahi ho paya." }
+            }
+            is PetContactResult.Ambiguous -> {
+                val names = r.candidates.joinToString(", ") { it.displayName }
+                "Multiple contacts mile: $names. Kaunsa wala?"
+            }
+            PetContactResult.NoMatch -> {
+                if (!PetContactResolver.hasPermission(context)) {
+                    "Contacts permission allow karo taaki $query ko WhatsApp call kar sakun!"
                 } else {
                     "$query contacts mein nahi mila Tittu."
                 }

@@ -14,6 +14,11 @@ enum class PetCommandAction(val wireName: String) {
     SEND_MESSAGE("send_message"),
     REPLY_LAST("reply_last"),
     CALL("call"),
+    CALL_SPEAKER("call_speaker"),
+    WHATSAPP_CALL("whatsapp_call"),
+    WHATSAPP_VIDEO_CALL("whatsapp_video_call"),
+    OPEN_DIALER("open_dialer"),
+    CALL_LOG("call_log"),
     UNKNOWN("unknown")
 }
 
@@ -195,11 +200,35 @@ object PetCommandParser {
                 }
             }
 
-        // 3. Call
-        Regex("""^(.+?)\s+ko\s+(?:call|phone|dial)\s*(?:karo|kar|lagao|laga)?$""").matchEntire(lower)?.let { m ->
+        // 3. Calling options (call log, dialer, WhatsApp voice/video call, speaker call, direct call)
+        if (Regex("""\b(?:call\s+log|missed\s+calls?|recent\s+calls?|call\s+history)\b""").containsMatchIn(lower)) {
+            return PetVoiceCommand(PetCommandAction.CALL_LOG, "phone", null, null, 0.95, raw)
+        }
+        if (Regex("""^(?:please\s+)?(?:open\s+)?(?:the\s+)?(?:dialer|keypad|phone\s+app)$|^(?:dialer|keypad)\s+(?:kholo|khol|open\s+karo)$""").matches(lower)) {
+            return PetVoiceCommand(PetCommandAction.OPEN_DIALER, "phone", null, null, 0.94, raw)
+        }
+        Regex("""^(.+?)\s+ko\s+(?:whatsapp|wa|wp)\s+video\s+call\s*(?:karo|kar|lagao|laga)?$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.WHATSAPP_VIDEO_CALL, PetAppTargets.WHATSAPP, cleanName(m.groupValues[1]), null, 0.95, raw)
+        }
+        Regex("""^(?:please\s+)?(?:whatsapp|wa|wp)?\s*video\s+call\s+(.+?)(?:\s+on\s+(?:whatsapp|wa|wp))?$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.WHATSAPP_VIDEO_CALL, PetAppTargets.WHATSAPP, cleanName(m.groupValues[1]), null, 0.93, raw)
+        }
+        Regex("""^(.+?)\s+ko\s+(?:whatsapp|wa|wp)\s+(?:voice\s+)?call\s*(?:karo|kar|lagao|laga)?$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.WHATSAPP_CALL, PetAppTargets.WHATSAPP, cleanName(m.groupValues[1]), null, 0.95, raw)
+        }
+        Regex("""^(?:please\s+)?(?:whatsapp|wa|wp)\s+(?:voice\s+)?call\s+(.+?)$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.WHATSAPP_CALL, PetAppTargets.WHATSAPP, cleanName(m.groupValues[1]), null, 0.93, raw)
+        }
+        Regex("""^(.+?)\s+ko\s+(?:speaker|loudspeaker)\s*(?:pe|par|mein|me)?\s*(?:call|phone|dial)\s*(?:karo|kar|lagao|laga)?$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.CALL_SPEAKER, "phone", cleanName(m.groupValues[1]), null, 0.95, raw)
+        }
+        Regex("""^(?:please\s+)?(?:call|dial|phone|ring)\s+(.+?)\s+(?:on\s+|with\s+)?(?:speaker|loudspeaker)(?:\s+please)?$""").matchEntire(lower)?.let { m ->
+            return PetVoiceCommand(PetCommandAction.CALL_SPEAKER, "phone", cleanName(m.groupValues[1]), null, 0.94, raw)
+        }
+        Regex("""^(.+?)\s+ko\s+(?:direct\s+)?(?:call|phone|dial)\s*(?:karo|kar|lagao|laga)?$""").matchEntire(lower)?.let { m ->
             return PetVoiceCommand(PetCommandAction.CALL, "phone", cleanName(m.groupValues[1]), null, 0.93, raw)
         }
-        Regex("""^(?:please\s+)?(?:call|dial|phone|ring)\s+(.+?)(?:\s+please)?$""").matchEntire(lower)?.let { m ->
+        Regex("""^(?:please\s+)?(?:direct\s+)?(?:call|dial|phone|ring)\s+(.+?)(?:\s+please)?$""").matchEntire(lower)?.let { m ->
             val target = cleanName(m.groupValues[1])
             if (target.isNotBlank() && !target.equals("back", true)) {
                 return PetVoiceCommand(PetCommandAction.CALL, "phone", target, null, 0.90, raw)

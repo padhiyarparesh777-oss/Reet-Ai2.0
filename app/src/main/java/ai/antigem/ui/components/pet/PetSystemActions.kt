@@ -90,18 +90,15 @@ object PetSystemActions {
         // 6. System Settings & Connectivity Panels
         handleSettingsPanel(context, t)?.let { return it }
 
-        // 7. Quick phone call / dialer handoff for spoken number
-        val callNum = Regex("""^(?:call|dial|phone)\s+(\+?[0-9][0-9\s-]{6,15})$""").find(t)
-            ?: Regex("""^(\+?[0-9][0-9\s-]{6,15})\s+(?:ko\s+)?(?:call|dial|phone)\s*(?:karo)?$""").find(t)
+        // 7. Direct phone call / dialer handoff for spoken number (supports optional speaker mode)
+        val speakerReq = t.contains("speaker") || t.contains("loudspeaker")
+        val cleaned = t.replace(Regex("""\b(?:on|with|pe|par)\s+(?:speaker|loudspeaker)\b"""), "").replace(Regex("""\bdirect\b"""), "").replace(Regex("""\s+"""), " ").trim()
+        val callNum = Regex("""^(?:call|dial|phone)\s+(\+?[0-9][0-9\s-]{6,15})$""").find(cleaned)
+            ?: Regex("""^(\+?[0-9][0-9\s-]{6,15})\s+(?:ko\s+)?(?:call|dial|phone)\s*(?:karo|lagao)?$""").find(cleaned)
         if (callNum != null) {
             val digits = callNum.groupValues[1].filter { it.isDigit() || it == '+' }
             if (digits.length >= 7) {
-                return runCatching {
-                    context.startActivity(
-                        Intent(Intent.ACTION_DIAL, Uri.parse("tel:$digits")).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                    )
-                    "Dialer khol diya ($digits) — Call button dabao Tittu!"
-                }.getOrElse { "Dialer open nahi ho paya." }
+                return PetVoiceRouter.dialOrCall(context, digits, speaker = speakerReq, label = digits)
             }
         }
 
