@@ -309,6 +309,7 @@ internal fun PetScreenControlPage(s: PetSettings, update: PetUpdate) {
         PetLiveScreenShareCard(s, update)
         PetLiveAwarenessCard(s, update)
         PetQuickCommandsCard(s)
+        AndeeFeaturesControlCard(s)
     }
 }
 
@@ -330,6 +331,7 @@ internal fun PetConnectionsPage(open: (SettingsSection) -> Unit) {
         verticalArrangement = Arrangement.spacedBy(SettingsGap)
     ) {
         PetPermissionsCard(open)
+        AndeePermissionsCard()
     }
 }
 

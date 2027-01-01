@@ -960,6 +960,43 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         val (on, _) = PetAppControl.toggleAutopilotAll()
                         s.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
                         follow(ses)
+                    },
+                    onScanQr = {
+                        s.menuOpen = false
+                        app?.let { ctx ->
+                            val r = ai.antigem.data.andee.hardware.ScanResultStore.launch(ctx)
+                            if (!r.optBoolean("ok")) s.say(r.optString("error", "Camera permission needed"), 2.2f, force = true)
+                        }
+                        follow(ses)
+                    },
+                    flowRecording = ai.antigem.data.andee.automation.FlowEngine.isRecording,
+                    onToggleFlow = {
+                        s.menuOpen = false
+                        app?.let { ctx ->
+                            if (ai.antigem.data.andee.automation.FlowEngine.isRecording) {
+                                val r = ai.antigem.data.andee.automation.FlowEngine.stopRecording(ctx, save = true)
+                                s.say("Flow saved (${r.optInt("step_count")} steps)", 2.2f, force = true)
+                            } else {
+                                ai.antigem.data.andee.automation.FlowEngine.startRecording("flow_${System.currentTimeMillis() % 1000}")
+                                s.say("Flow recording ON", 2.0f, force = true)
+                            }
+                        }
+                        follow(ses)
+                    },
+                    meetingRecording = ai.antigem.data.andee.voice.MeetingRecorder.isRecording,
+                    onToggleMeeting = {
+                        s.menuOpen = false
+                        app?.let { ctx ->
+                            if (ai.antigem.data.andee.voice.MeetingRecorder.isRecording) {
+                                val r = ai.antigem.data.andee.voice.MeetingRecorder.stop(ctx)
+                                val sec = r.optJSONObject("meeting")?.optLong("duration_sec") ?: 0L
+                                s.say("Meeting saved (${sec}s)", 2.2f, force = true)
+                            } else {
+                                val r = ai.antigem.data.andee.voice.MeetingRecorder.start(ctx)
+                                s.say(if (r.optBoolean("ok")) "Meeting recording ON" else r.optString("error", "Mic permission needed"), 2.2f, force = true)
+                            }
+                        }
+                        follow(ses)
                     }
                 )
             }

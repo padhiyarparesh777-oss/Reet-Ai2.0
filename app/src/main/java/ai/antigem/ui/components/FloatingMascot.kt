@@ -420,6 +420,34 @@ private fun FloatingPet(
                         sim.menuOpen = false
                         val (on, _) = ai.antigem.ui.components.pet.PetAppControl.toggleAutopilotAll()
                         sim.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
+                    },
+                    onScanQr = {
+                        sim.menuOpen = false
+                        val r = ai.antigem.data.andee.hardware.ScanResultStore.launch(context)
+                        if (!r.optBoolean("ok")) sim.say(r.optString("error", "Camera permission needed"), 2.2f, force = true)
+                    },
+                    flowRecording = ai.antigem.data.andee.automation.FlowEngine.isRecording,
+                    onToggleFlow = {
+                        sim.menuOpen = false
+                        if (ai.antigem.data.andee.automation.FlowEngine.isRecording) {
+                            val r = ai.antigem.data.andee.automation.FlowEngine.stopRecording(context, save = true)
+                            sim.say("Flow saved (${r.optInt("step_count")} steps)", 2.2f, force = true)
+                        } else {
+                            ai.antigem.data.andee.automation.FlowEngine.startRecording("flow_${System.currentTimeMillis() % 1000}")
+                            sim.say("Flow recording ON", 2.0f, force = true)
+                        }
+                    },
+                    meetingRecording = ai.antigem.data.andee.voice.MeetingRecorder.isRecording,
+                    onToggleMeeting = {
+                        sim.menuOpen = false
+                        if (ai.antigem.data.andee.voice.MeetingRecorder.isRecording) {
+                            val r = ai.antigem.data.andee.voice.MeetingRecorder.stop(context)
+                            val sec = r.optJSONObject("meeting")?.optLong("duration_sec") ?: 0L
+                            sim.say("Meeting saved (${sec}s)", 2.2f, force = true)
+                        } else {
+                            val r = ai.antigem.data.andee.voice.MeetingRecorder.start(context)
+                            sim.say(if (r.optBoolean("ok")) "Meeting recording ON" else r.optString("error", "Mic permission needed"), 2.2f, force = true)
+                        }
                     }
                 )
             }
@@ -683,7 +711,12 @@ internal fun PetMenu(
     onToggleCallMute: (() -> Unit)? = null,
     onCycleCallAudio: (() -> Unit)? = null,
     onToggleCallCaptions: (() -> Unit)? = null,
-    onEndCall: (() -> Unit)? = null
+    onEndCall: (() -> Unit)? = null,
+    onScanQr: (() -> Unit)? = null,
+    flowRecording: Boolean = false,
+    onToggleFlow: (() -> Unit)? = null,
+    meetingRecording: Boolean = false,
+    onToggleMeeting: (() -> Unit)? = null
 ) {
     val shape = RoundedCornerShape(18.dp)
     Column(
@@ -748,6 +781,13 @@ internal fun PetMenu(
             MascotMenuChip("💃", L.components.floatingMascot.dance, onDance)
             MascotMenuChip(labels.specialEmoji, labels.specialLabel, onSpecial)
             MascotMenuChip(labels.treatEmoji, L.pets.common.treat, onTreat)
+        }
+        if (onScanQr != null || onToggleFlow != null || onToggleMeeting != null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                onScanQr?.let { MascotMenuChip("📷", "Scan", it) }
+                onToggleFlow?.let { MascotMenuChip(if (flowRecording) "⏹️" else "⏺️", if (flowRecording) "Stop Flow" else "Flow", it) }
+                onToggleMeeting?.let { MascotMenuChip(if (meetingRecording) "⏹️" else "🎙️", if (meetingRecording) "Stop Meet" else "Meet", it) }
+            }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
             MascotMenuChip("😴", L.components.floatingMascot.nap, onNap)

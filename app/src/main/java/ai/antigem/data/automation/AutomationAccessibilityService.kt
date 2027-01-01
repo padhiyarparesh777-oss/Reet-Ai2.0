@@ -1,5 +1,6 @@
 package ai.antigem.data.automation
 
+import ai.antigem.data.andee.automation.FlowEngine
 import ai.antigem.ui.components.pet.PetFloating
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.GestureDescription
@@ -59,6 +60,7 @@ class AutomationAccessibilityService : AccessibilityService() {
             event.packageName?.toString()?.let { foregroundPackage = it }
             event.className?.toString()?.let { foregroundClass = it }
         }
+        FlowEngine.onAccessibilityEvent(event)
     }
 
     override fun onInterrupt() {}

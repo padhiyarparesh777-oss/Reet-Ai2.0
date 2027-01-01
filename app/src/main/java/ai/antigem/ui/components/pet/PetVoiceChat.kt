@@ -26,6 +26,10 @@ import ai.antigem.data.agent.dsh.DshBridgeClient
 import ai.antigem.data.agent.dsh.DshChatBackend
 import ai.antigem.data.agent.opencode.OpenCodeBridgeClient
 import ai.antigem.data.agent.opencode.OpenCodeChatBackend
+import ai.antigem.data.andee.AndeeHub
+import ai.antigem.data.andee.automation.NotifyRules
+import ai.antigem.data.andee.hardware.ScanResultStore
+import ai.antigem.data.andee.voice.WakeWordEngine
 import ai.antigem.data.audio.speech.SpeechApi
 import ai.antigem.data.audio.speech.VoiceProfiles
 import ai.antigem.data.audio.speech.VoiceProvider
@@ -144,6 +148,7 @@ object PetVoiceChat {
     @Volatile private var wakeMaleMode = false
     private var completionsWatching = false
     private var liveCallWatching = false
+    private var andeeBound = false
     private var jarvisBridging = false
     private var quotaWatchJob: Job? = null
     private val triedExhaustedEmails = mutableSetOf<String>()
@@ -201,6 +206,31 @@ object PetVoiceChat {
             liveCallWatching = true
             startLiveCallCommandWatcher(app!!)
             PetLiveScreenShare.observeLiveCall(app!!)
+        }
+        if (!andeeBound) {
+            andeeBound = true
+            NotifyRules.onUrgentMatch = { rule, entry ->
+                scope.launch {
+                    val msg = "Urgent (${rule.name}): ${entry.sender} — ${entry.text.take(80)}"
+                    if (rule.speakAloud) {
+                        val raw = runCatching { AuthPreferences(app!!).petSettingsJson.first() }.getOrDefault("")
+                        replyAndSpeak(msg, PetSettings.fromJson(raw))
+                    } else {
+                        showBubble(msg, 8_000L)
+                    }
+                }
+            }
+            ScanResultStore.onScanned = { scanned ->
+                scope.launch {
+                    showBubble("Scanned: ${scanned.take(120)}", 10_000L)
+                }
+            }
+            WakeWordEngine.onWakeDetected = {
+                scope.launch {
+                    val raw = runCatching { AuthPreferences(app!!).petSettingsJson.first() }.getOrDefault("")
+                    toggleListen(PetSettings.fromJson(raw))
+                }
+            }
         }
         if (!jarvisBridging) {
             jarvisBridging = true
@@ -911,6 +941,13 @@ object PetVoiceChat {
             val routeReply = PetVoiceRouter.tryHandle(ctx, userText)
             if (routeReply != null) {
                 replyAndSpeak(routeReply, settings)
+                return
+            }
+            // Andee Phases 1-5 (device telemetry/comms, flows/notify rules/A11y IME, wake word/meeting,
+            // notebook/wiki/scenes/reminders/stage cards, QR scan/camera look/DogLink)
+            val andeeReply = AndeeHub.tryHandle(ctx, userText)
+            if (andeeReply != null) {
+                replyAndSpeak(andeeReply, settings)
                 return
             }
         }

@@ -1,5 +1,6 @@
 package ai.antigem.ui.components.pet
 
+import ai.antigem.data.andee.automation.NotifyRules
 import android.app.Notification
 import android.app.RemoteInput
 import android.content.ComponentName
@@ -44,6 +45,12 @@ class PetNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         sbn ?: return
+        val extras = sbn.notification?.extras
+        val sender = extras?.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+        val text = extras?.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+        if (sender.isNotEmpty() || text.isNotEmpty()) {
+            NotifyRules.evaluate(applicationContext, sbn.packageName, sender, text, sbn.postTime)
+        }
         extract(sbn)?.let { entry ->
             val list = _replyable.value.toMutableList()
             list.removeAll { it.key == entry.key }
