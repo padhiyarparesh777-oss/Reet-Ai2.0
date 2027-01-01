@@ -1,6 +1,13 @@
 package ai.antigem.data.jarvis
 
+import ai.antigem.data.andee.AndeeHub
+import ai.antigem.data.andee.device.DeviceCommsTools
+import ai.antigem.data.andee.device.DeviceInfoTools
+import ai.antigem.data.andee.hardware.ScanResultStore
 import ai.antigem.data.audio.speech.VoiceProvider
+import ai.antigem.ui.components.pet.PetContactResolver
+import ai.antigem.ui.components.pet.PetContactResult
+import ai.antigem.ui.components.pet.PetVoiceRouter
 
 import android.content.Context
 import ai.antigem.i18n.L
@@ -37,7 +44,10 @@ object JarvisMcp {
         "In the voice chat everything the user should hear goes through jarvis_speak; in a Jarvis text chat you write normal replies. " +
         "Big jobs go to jarvis_task_start (its own watched chat, optionally a team); pass your manager_id. Never wait or poll for tasks: " +
         "end your turn, the app reports back with a <jarvis_events> message. Keep multi-step work in jarvis_mission_set / jarvis_mission_update. " +
-        "App help: jarvis_app_guide, jarvis_get_config, jarvis_open_settings. Ask before deleting anything."
+        "App help: jarvis_app_guide, jarvis_get_config, jarvis_open_settings. Ask before deleting anything. " +
+        "Device actions (Andee): andee_call, andee_send_sms, andee_read_sms, andee_get_call_log, andee_search_contacts, " +
+        "andee_get_calendar, andee_add_calendar_event, andee_device_status, andee_scan_code, andee_tools, andee_run. " +
+        "Always confirm before directly sending SMS (confirm_direct=true) or deleting data."
 
     private const val POLL_STOP = "Stop polling. The task is still working, and checking again will not make it faster. END YOUR TURN now " +
         "(start any other independent task first): the app sends you a <jarvis_events> message the moment it finishes, fails or needs you."
@@ -421,6 +431,62 @@ object JarvisMcp {
             "Save to the Jarvis memory note (preferences, names, what is in progress). Keep it short.",
             listOf("text"), "text" to prop("string", "Text to save"),
             "mode" to prop("string", "replace (default) or append", listOf("replace", "append"))))
+        // ---- Andee device actions (all 5 phases exposed to Antigravity / Voice Call / all agents)
+        put(tool("andee_call",
+            "Call a contact name or phone number directly (if CALL_PHONE granted, never emergency numbers; else opens dialer safely).",
+            listOf("target"),
+            "target" to prop("string", "Contact name (e.g. Rahul, Mom) or phone number"),
+            "speaker" to prop("boolean", "Start call on speakerphone (default false)")))
+        put(tool("andee_send_sms",
+            "Send an SMS to a contact name or phone number. Default opens prefilled SMS composer for safety; set confirm_direct=true only after explicit user confirmation of the exact recipient and text.",
+            listOf("to", "body"),
+            "to" to prop("string", "Recipient phone number, shortcode (e.g. 1299), or contact name"),
+            "body" to prop("string", "Exact SMS message text"),
+            "confirm_direct" to prop("boolean", "Send directly without composer (default false; requires user confirmation + SEND_SMS permission)")))
+        put(tool("andee_read_sms",
+            "Read recent SMS messages.",
+            emptyList(),
+            "limit" to prop("integer", "Max messages to return (1-50, default 10)"),
+            "filter" to prop("string", "Optional sender/text keyword filter")))
+        put(tool("andee_get_call_log",
+            "Read recent/missed call log entries.",
+            emptyList(),
+            "limit" to prop("integer", "Max entries (1-50, default 15)")))
+        put(tool("andee_search_contacts",
+            "Search phone contacts by name, family alias (mom/dad/bhai), or phone number.",
+            listOf("query"),
+            "query" to prop("string", "Name, alias, or number to search")))
+        put(tool("andee_get_calendar",
+            "Read upcoming calendar events.",
+            emptyList(),
+            "days_ahead" to prop("integer", "Days ahead to query (1-90, default 7)"),
+            "limit" to prop("integer", "Max events (1-60, default 20)")))
+        put(tool("andee_add_calendar_event",
+            "Add a calendar event (directly if WRITE_CALENDAR granted, else opens prefilled Calendar app).",
+            listOf("title"),
+            "title" to prop("string", "Event title"),
+            "begin_ms" to prop("integer", "Start epoch time in milliseconds (default: next top of hour)"),
+            "end_ms" to prop("integer", "End epoch time in milliseconds (default: +1 hour)"),
+            "description" to prop("string", "Optional description"),
+            "location" to prop("string", "Optional location")))
+        put(tool("andee_device_status",
+            "Get device battery, RAM, storage, network, volume, brightness, and foreground app status.",
+            emptyList()))
+        put(tool("andee_scan_code",
+            "Open QR / Barcode scanner or read the last scanned result.",
+            emptyList(),
+            "last_only" to prop("boolean", "true to return last scanned value without opening camera")))
+        put(tool("andee_tools",
+            "List all 61 AndeeHub tool names (Flows, Notify Rules, Wake Word, Meeting Recorder, Notes/Todos, Wiki, Scenes, Reminders, Stage Cards, DogLink, Sensors, Location).",
+            emptyList()))
+        put(tool("andee_run",
+            "Run any AndeeHub tool by name (discover names via andee_tools).",
+            listOf("name"),
+            "name" to prop("string", "Exact tool name from andee_tools"),
+            "args" to JSONObject().apply {
+                put("type", "object")
+                put("description", "JSON arguments object for the selected Andee tool")
+            }))
     }
 
     // ---------------- dispatcher
@@ -681,6 +747,74 @@ object JarvisMcp {
                     JarvisPreferences.memory.set(next.take(4000))
                     text("Saved.")
                 }
+                "andee_call" -> {
+                    val target = args.optString("target").trim()
+                    if (target.isEmpty()) return error("target is required")
+                    val speaker = args.optBoolean("speaker", false)
+                    val digitsOnly = target.filter { it.isDigit() || it == '+' }
+                    val reply = if (digitsOnly.length >= 3 && target.all { it.isDigit() || it in "+ -()" }) {
+                        PetVoiceRouter.dialOrCall(context, digitsOnly, speaker = speaker, label = digitsOnly)
+                    } else when (val r = PetContactResolver.resolve(context, target)) {
+                        is PetContactResult.Unique -> {
+                            val phone = r.candidate.primaryPhoneE164
+                                ?: return error("${r.candidate.displayName} has no saved phone number")
+                            PetVoiceRouter.dialOrCall(context, phone, speaker = speaker, label = r.candidate.displayName)
+                        }
+                        is PetContactResult.Ambiguous -> {
+                            val names = r.candidates.joinToString(", ") { it.displayName }
+                            "Multiple contacts matched '$target': $names. Ask the user which one."
+                        }
+                        PetContactResult.NoMatch -> return error(
+                            if (!PetContactResolver.hasPermission(context)) "READ_CONTACTS permission not granted"
+                            else "Contact '$target' not found"
+                        )
+                    }
+                    text(reply)
+                }
+                "andee_send_sms" -> text(
+                    DeviceCommsTools.sendSms(
+                        context,
+                        args.optString("to"),
+                        args.optString("body"),
+                        args.optBoolean("confirm_direct", false)
+                    ).toString(2)
+                )
+                "andee_read_sms" -> text(
+                    DeviceCommsTools.readSms(
+                        context,
+                        args.optInt("limit", 10),
+                        args.optString("filter").takeIf { it.isNotBlank() }
+                    ).toString(2)
+                )
+                "andee_get_call_log" -> text(DeviceCommsTools.getCallLog(context, args.optInt("limit", 15)).toString(2))
+                "andee_search_contacts" -> text(DeviceCommsTools.searchContacts(context, args.optString("query")).toString(2))
+                "andee_get_calendar" -> text(
+                    DeviceCommsTools.getCalendar(context, args.optInt("days_ahead", 7), args.optInt("limit", 20)).toString(2)
+                )
+                "andee_add_calendar_event" -> text(
+                    DeviceCommsTools.addCalendarEvent(
+                        context,
+                        args.optString("title"),
+                        args.optLong("begin_ms", System.currentTimeMillis() + 3_600_000L),
+                        args.optLong("end_ms", 0L),
+                        args.optString("description"),
+                        args.optString("location")
+                    ).toString(2)
+                )
+                "andee_device_status" -> text(DeviceInfoTools.getDeviceStatus(context).toString(2))
+                "andee_scan_code" -> {
+                    val res = if (args.optBoolean("last_only", false)) {
+                        JSONObject().put("ok", true).put("value", ScanResultStore.lastResult.value ?: JSONObject.NULL)
+                    } else ScanResultStore.launch(context)
+                    text(res.toString(2))
+                }
+                "andee_tools" -> text(AndeeHub.listTools().toString(2))
+                "andee_run" -> {
+                    val toolName = args.optString("name").trim()
+                    if (toolName.isEmpty()) return error("name is required")
+                    val subArgs = args.optJSONObject("args") ?: JSONObject()
+                    text(AndeeHub.invokeTool(context, toolName, subArgs).toString(2))
+                }
                 else -> error("Unknown tool $name")
             }
         } catch (e: Exception) {
@@ -742,6 +876,16 @@ object JarvisMcp {
         "jarvis_gitlab_create_repo" -> "Creating ${args.optString("name").take(30)} on GitLab"
         "jarvis_new_session" -> "Starting fresh"
         "jarvis_memory_read", "jarvis_memory_write" -> "Updating memory"
+        "andee_call" -> "Calling ${args.optString("target").take(24)}"
+        "andee_send_sms" -> "Sending SMS to ${args.optString("to").take(24)}"
+        "andee_read_sms" -> "Reading SMS"
+        "andee_get_call_log" -> "Checking call log"
+        "andee_search_contacts" -> "Searching contacts"
+        "andee_get_calendar" -> "Checking calendar"
+        "andee_add_calendar_event" -> "Adding calendar event"
+        "andee_device_status" -> "Checking device status"
+        "andee_scan_code" -> "Opening QR scanner"
+        "andee_tools", "andee_run" -> "Running ${args.optString("name").ifBlank { "Andee tool" }}"
         else -> null
     }
 
