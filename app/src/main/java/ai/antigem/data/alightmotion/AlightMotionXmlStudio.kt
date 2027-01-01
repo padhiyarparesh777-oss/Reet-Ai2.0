@@ -7,10 +7,14 @@ import android.os.Environment
 import androidx.core.content.FileProvider
 import java.io.File
 import java.io.FileOutputStream
+import java.io.StringReader
 import java.util.Locale
+import javax.xml.parsers.DocumentBuilderFactory
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToLong
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
 
 /**
  * Generates ready-to-import 9:16 (1080×1920, 30 fps) Alight Motion 5.0.x XML projects
@@ -1021,28 +1025,42 @@ ${effectBlock("com.alightcreative.glow", listOf(
     </text>"""
     }
 
-    /** Lightweight structural check before saving/sharing the generated XML. */
+    /** Validates generated XML with a real DOM parser so self-closing tags never break keyframe checks. */
     private fun validateXml(xml: String, expectedMs: Int): String? {
-        if (!xml.contains("width=\"$CANVAS_WIDTH\"") || !xml.contains("height=\"$CANVAS_HEIGHT\"")) {
+        val doc = runCatching {
+            val factory = DocumentBuilderFactory.newInstance().apply {
+                isNamespaceAware = false
+            }
+            factory.newDocumentBuilder().parse(InputSource(StringReader(xml)))
+        }.getOrElse { err ->
+            return "Malformed XML: ${err.message ?: err.javaClass.simpleName}"
+        }
+        val root = doc.documentElement ?: return "Missing <scene> root element."
+        if (root.tagName != "scene") return "Unexpected root tag: ${root.tagName}"
+        if (root.getAttribute("width") != CANVAS_WIDTH.toString() ||
+            root.getAttribute("height") != CANVAS_HEIGHT.toString()
+        ) {
             return "Canvas dimensions are not 9:16."
         }
-        if (!xml.contains("totalTime=\"$expectedMs\"")) {
+        if (root.getAttribute("totalTime") != expectedMs.toString()) {
             return "Duration mismatch."
         }
-        for (tag in listOf("scene", "shape", "transform", "effect", "text")) {
-            val open = Regex("<$tag[ >]").findAll(xml).count()
-            val close = Regex("</$tag>").findAll(xml).count()
-            if (open != close) return "Unbalanced <$tag> tags ($open/$close)."
-        }
-        val kfBlocks = Regex("<(location|scale|rotation|opacity|property)[^>]*>([\\s\\S]*?)</\\1>").findAll(xml)
-        val kfRegex = Regex("<kf t=\"([0-9.-]+)\"")
-        for (block in kfBlocks) {
-            val ts = kfRegex.findAll(block.groupValues[2]).map { it.groupValues[1].toDouble() }.toList()
-            for (t in ts) {
-                if (t < 0.0 || t > 1.0) return "Keyframe out of range: $t"
-            }
-            for (i in 1 until ts.size) {
-                if (ts[i] <= ts[i - 1]) return "Non-increasing keyframe order: ${ts[i - 1]} -> ${ts[i]}"
+        val kfParents = listOf("location", "scale", "rotation", "opacity", "property")
+        for (tag in kfParents) {
+            val nodes = root.getElementsByTagName(tag)
+            for (i in 0 until nodes.length) {
+                val parent = nodes.item(i) as? Element ?: continue
+                var prev = -1.0
+                val children = parent.childNodes
+                for (j in 0 until children.length) {
+                    val child = children.item(j) as? Element ?: continue
+                    if (child.tagName != "kf") continue
+                    val t = child.getAttribute("t").toDoubleOrNull()
+                        ?: return "Invalid keyframe timestamp in <$tag>."
+                    if (t < 0.0 || t > 1.0) return "Keyframe out of range in <$tag>: $t"
+                    if (t <= prev) return "Non-increasing keyframe order in <$tag>: $prev -> $t"
+                    prev = t
+                }
             }
         }
         return null
