@@ -315,7 +315,7 @@ class WidgetConfigActivity : SafeComponentActivity() {
             Spacer(Modifier.height(4.dp))
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .toggleRowSemantics(showLabels) { showLabels = it }
+                    .toggleRowSemantics(showLabels, { showLabels = it })
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -325,7 +325,7 @@ class WidgetConfigActivity : SafeComponentActivity() {
             }
             Row(
                 Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-                    .toggleRowSemantics(showChats) { showChats = it }
+                    .toggleRowSemantics(showChats, { showChats = it })
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
