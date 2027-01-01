@@ -250,9 +250,24 @@ internal fun AlightMotionStudioScreen() {
             }
         }
 
-        part("media", "media", "settings.alightMotion.photos") {
+        part("media", "media", "settings.alightMotion.photos", "settings.alightMotion.singlePhotoMode") {
             SettingsGroupLabel(L.settings.alightMotion.photosGroup)
-            SettingsCardRow {
+            SettingsCardRow(0, 2) {
+                SearchableSetting(
+                    SettingsSection.ALIGHT_MOTION,
+                    L.settings.alightMotion.singlePhotoMode,
+                    hint = L.settings.alightMotion.singlePhotoModeHint,
+                    keywords = "single one photo repeat same image"
+                ) {
+                    SettingsSwitch(
+                        title = L.settings.alightMotion.singlePhotoMode,
+                        checked = config.singlePhotoMode,
+                        onChange = { update(config.copy(singlePhotoMode = it)) },
+                        hint = L.settings.alightMotion.singlePhotoModeHint
+                    )
+                }
+            }
+            SettingsCardRow(1, 2) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchableSetting(
                         SettingsSection.ALIGHT_MOTION,
@@ -284,37 +299,55 @@ internal fun AlightMotionStudioScreen() {
             }
         }
 
-        part("text", "text", "settings.alightMotion.topText") {
+        part("text", "text", "settings.alightMotion.includeText", "settings.alightMotion.topText") {
             SettingsGroupLabel(L.settings.alightMotion.textGroup)
-            SettingsCardRow {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    SearchableSetting(
-                        SettingsSection.ALIGHT_MOTION,
-                        L.settings.alightMotion.topText,
-                        keywords = "heading title krishna text overlay"
-                    ) {
+            val cardCount = if (config.includeTextOverlays) 2 else 1
+            SettingsCardRow(0, cardCount) {
+                SearchableSetting(
+                    SettingsSection.ALIGHT_MOTION,
+                    L.settings.alightMotion.includeText,
+                    hint = L.settings.alightMotion.includeTextHint,
+                    keywords = "text overlay captions clean no text"
+                ) {
+                    SettingsSwitch(
+                        title = L.settings.alightMotion.includeText,
+                        checked = config.includeTextOverlays,
+                        onChange = { update(config.copy(includeTextOverlays = it)) },
+                        hint = L.settings.alightMotion.includeTextHint
+                    )
+                }
+            }
+            if (config.includeTextOverlays) {
+                SettingsCardRow(1, 2) {
+                    Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SearchableSetting(
+                            SettingsSection.ALIGHT_MOTION,
+                            L.settings.alightMotion.topText,
+                            keywords = "heading title krishna text overlay"
+                        ) {
+                            SettingsField(
+                                label = L.settings.alightMotion.topText,
+                                value = config.topText,
+                                modifier = Modifier.fillMaxWidth()
+                            ) { update(config.copy(topText = it)) }
+                        }
                         SettingsField(
-                            label = L.settings.alightMotion.topText,
-                            value = config.topText,
+                            label = L.settings.alightMotion.subText,
+                            value = config.subText,
                             modifier = Modifier.fillMaxWidth()
-                        ) { update(config.copy(topText = it)) }
-                    }
-                    SettingsField(
-                        label = L.settings.alightMotion.subText,
-                        value = config.subText,
-                        modifier = Modifier.fillMaxWidth()
-                    ) { update(config.copy(subText = it)) }
-                    SettingsRule(start = 0.dp)
-                    (0 until 4).forEach { idx ->
-                        SettingsField(
-                            label = "${L.settings.alightMotion.sceneCaption} ${idx + 1}",
-                            value = config.captions.getOrNull(idx).orEmpty(),
-                            modifier = Modifier.fillMaxWidth()
-                        ) { newText ->
-                            val next = (0 until 4).map { i ->
-                                if (i == idx) newText else config.captions.getOrNull(i).orEmpty()
+                        ) { update(config.copy(subText = it)) }
+                        SettingsRule(start = 0.dp)
+                        (0 until 4).forEach { idx ->
+                            SettingsField(
+                                label = "${L.settings.alightMotion.sceneCaption} ${idx + 1}",
+                                value = config.captions.getOrNull(idx).orEmpty(),
+                                modifier = Modifier.fillMaxWidth()
+                            ) { newText ->
+                                val next = (0 until 4).map { i ->
+                                    if (i == idx) newText else config.captions.getOrNull(i).orEmpty()
+                                }
+                                update(config.copy(captions = next))
                             }
-                            update(config.copy(captions = next))
                         }
                     }
                 }

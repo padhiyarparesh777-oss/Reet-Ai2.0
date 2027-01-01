@@ -81,7 +81,7 @@ Open Settings → Appearance → Pets → Customize. Under **Try action**, tap a
 
 ## Alight Motion XML Studio
 
-Open **Settings → Device tools → Alight Motion XML Studio** on Android to build **9:16 (1080×1920, 30 fps)** Alight Motion project XMLs with color grading filters, stackable visual effects and transitions. Choose a **Transition & effect preset**, **Color grading filter**, **Duration**, and any **Extra effects** you want layered onto each scene. Pick up to 4 photos (or keep auto selection), edit the **Top heading**, **Sub heading** and **Scene captions**, then tap **Generate & open in Alight Motion** to send the XML straight into Alight Motion via `FileProvider`. You can also use **Share XML** or **Save to Downloads**.
+Open **Settings → Device tools → Alight Motion XML Studio** on Android to build **9:16 (1080×1920, 30 fps)** Alight Motion project XMLs with color grading filters, stackable visual effects and transitions. Choose a **Transition & effect preset**, **Color grading filter**, **Duration**, and any **Extra effects** you want layered onto each scene. Turn on **Single photo mode** to reuse the first photo across all 4 transition scenes, or pick up to 4 photos (or keep auto selection). Toggle **Include text overlays** off for a clean photo-only XML, or keep it on to edit the **Top heading**, **Sub heading** and **Scene captions**, then tap **Generate & open in Alight Motion** to send the XML straight into Alight Motion via `FileProvider`. You can also use **Share XML** or **Save to Downloads**.
 
 ## Pet live screen share and control
 

@@ -33,6 +33,8 @@ object AlightMotionXmlStudio {
     private const val KEY_TOP_TEXT = "top_text"
     private const val KEY_SUB_TEXT = "sub_text"
     private const val KEY_CAPTIONS = "captions"
+    private const val KEY_INCLUDE_TEXT = "include_text"
+    private const val KEY_SINGLE_PHOTO = "single_photo"
     private const val KEY_LAST_FILE = "last_file"
     private const val KEY_CUSTOM_PHOTOS = "custom_photos"
 
@@ -87,6 +89,8 @@ object AlightMotionXmlStudio {
         val filter: ColorFilter = ColorFilter.DIVINE_GOLD,
         val durationSeconds: Int = 15,
         val extraEffects: Set<String> = ExtraEffect.defaultIds,
+        val singlePhotoMode: Boolean = false,
+        val includeTextOverlays: Boolean = true,
         val topText: String = "॥ जय श्री कृष्ण ॥",
         val subText: String = "JAI SHRI KRISHNA",
         val captions: List<String> = defaultCaptions,
@@ -137,6 +141,8 @@ object AlightMotionXmlStudio {
             filter = ColorFilter.fromId(p.getString(KEY_FILTER, null)),
             durationSeconds = duration,
             extraEffects = rawExtras,
+            singlePhotoMode = p.getBoolean(KEY_SINGLE_PHOTO, false),
+            includeTextOverlays = p.getBoolean(KEY_INCLUDE_TEXT, true),
             topText = p.getString(KEY_TOP_TEXT, "॥ जय श्री कृष्ण ॥") ?: "॥ जय श्री कृष्ण ॥",
             subText = p.getString(KEY_SUB_TEXT, "JAI SHRI KRISHNA") ?: "JAI SHRI KRISHNA",
             captions = rawCaptions,
@@ -147,13 +153,15 @@ object AlightMotionXmlStudio {
 
     fun saveConfig(context: Context, config: Config) {
         val normalizedCaptions = (0 until 4).map { idx ->
-            config.captions.getOrNull(idx)?.trim().orEmpty().ifEmpty { defaultCaptions[idx] }
+            config.captions.getOrNull(idx)?.trim().orEmpty()
         }
         prefs(context).edit()
             .putString(KEY_PRESET, config.preset.id)
             .putString(KEY_FILTER, config.filter.id)
             .putInt(KEY_DURATION, if (config.durationSeconds in durationOptions) config.durationSeconds else 15)
             .putStringSet(KEY_EXTRAS, config.extraEffects)
+            .putBoolean(KEY_SINGLE_PHOTO, config.singlePhotoMode)
+            .putBoolean(KEY_INCLUDE_TEXT, config.includeTextOverlays)
             .putString(KEY_TOP_TEXT, config.topText)
             .putString(KEY_SUB_TEXT, config.subText)
             .putString(KEY_CAPTIONS, normalizedCaptions.joinToString("\n"))
@@ -193,12 +201,14 @@ object AlightMotionXmlStudio {
 
     /** Generates the 9:16 XML file, validates it, saves to Downloads + internal backup, and returns FileProvider URI. */
     fun generate(context: Context, config: Config): Result<GeneratedResult> = runCatching {
-        val photos = resolvePhotoUris(context, config.customPhotos)
+        val resolved = resolvePhotoUris(context, config.customPhotos)
+        val photos = if (config.singlePhotoMode) List(4) { resolved.first() } else resolved
         val (xml, effectCount) = buildXml(config, photos)
         val error = validateXml(xml, config.durationSeconds * 1000)
         if (error != null) error(error)
 
-        val fileName = "ReetAI-AM-${config.preset.shortSlug}-${config.filter.shortSlug}-${config.durationSeconds}s-9x16.xml"
+        val modeSlug = if (config.singlePhotoMode) "-Single" else ""
+        val fileName = "ReetAI-AM${modeSlug}-${config.preset.shortSlug}-${config.filter.shortSlug}-${config.durationSeconds}s-9x16.xml"
         val backupDir = File(context.filesDir, "alightmotion").apply { mkdirs() }
         val backupFile = File(backupDir, fileName)
         backupFile.writeText(xml, Charsets.UTF_8)
@@ -859,78 +869,81 @@ ${fx.joinToString("\n")}
     </shape>"""
         }
 
-        // Top heading text layer (persistent)
-        if (config.topText.isNotBlank()) {
-            layers += textLayer(
-                id = 30,
-                label = "Top Heading",
-                s = 0,
-                e = total,
-                x = 540.0,
-                y = 235.0,
-                slideFromY = 185.0,
-                size = 26.0,
-                scale = 1.75,
-                wrapWidth = 520,
-                color = "#fffff3d1",
-                text = config.topText,
-                letterSpacing = 0.08,
-                fadeIn = 0.65,
-                fadeOut = 0.70,
-                glowColor = "#ffffc857",
-                glowAlpha = 0.42
-            )
-            effectTotal += 3
-        }
-        if (config.subText.isNotBlank()) {
-            layers += textLayer(
-                id = 31,
-                label = "Sub Heading",
-                s = 150,
-                e = total,
-                x = 540.0,
-                y = 325.0,
-                slideFromY = 300.0,
-                size = 16.0,
-                scale = 1.25,
-                wrapWidth = 560,
-                color = "#ffe6d5b8",
-                text = config.subText,
-                letterSpacing = 0.24,
-                fadeIn = 0.75,
-                fadeOut = 0.70,
-                glowColor = "#ffffd27a",
-                glowAlpha = 0.22
-            )
-            effectTotal += 3
-        }
-
-        // Scene captions synced to each beat
-        val captions = (0 until 4).map { config.captions.getOrNull(it).orEmpty().ifBlank { defaultCaptions[it] } }
-        captions.forEachIndexed { idx, cap ->
-            val start = if (idx == 0) 150 else beats[idx - 1] + 150
-            val end = if (idx == 3) total - 200 else beats[idx] - 120
-            if (cap.isNotBlank() && end > start + 200) {
+        // Optional text overlays (OFF = clean photo-only XML)
+        if (config.includeTextOverlays) {
+            // Top heading text layer (persistent)
+            if (config.topText.isNotBlank()) {
                 layers += textLayer(
-                    id = 40 + idx,
-                    label = "Caption ${idx + 1}",
-                    s = start,
-                    e = end,
+                    id = 30,
+                    label = "Top Heading",
+                    s = 0,
+                    e = total,
                     x = 540.0,
-                    y = 1665.0,
-                    slideFromY = 1715.0,
-                    size = 22.0,
-                    scale = 1.65,
-                    wrapWidth = 560,
-                    color = "#ffffffff",
-                    text = cap,
-                    letterSpacing = 0.06,
-                    fadeIn = 0.42,
-                    fadeOut = 0.38,
-                    glowColor = "#ffffd27a",
-                    glowAlpha = 0.35
+                    y = 235.0,
+                    slideFromY = 185.0,
+                    size = 26.0,
+                    scale = 1.75,
+                    wrapWidth = 520,
+                    color = "#fffff3d1",
+                    text = config.topText,
+                    letterSpacing = 0.08,
+                    fadeIn = 0.65,
+                    fadeOut = 0.70,
+                    glowColor = "#ffffc857",
+                    glowAlpha = 0.42
                 )
                 effectTotal += 3
+            }
+            if (config.subText.isNotBlank()) {
+                layers += textLayer(
+                    id = 31,
+                    label = "Sub Heading",
+                    s = 150,
+                    e = total,
+                    x = 540.0,
+                    y = 325.0,
+                    slideFromY = 300.0,
+                    size = 16.0,
+                    scale = 1.25,
+                    wrapWidth = 560,
+                    color = "#ffe6d5b8",
+                    text = config.subText,
+                    letterSpacing = 0.24,
+                    fadeIn = 0.75,
+                    fadeOut = 0.70,
+                    glowColor = "#ffffd27a",
+                    glowAlpha = 0.22
+                )
+                effectTotal += 3
+            }
+
+            // Scene captions synced to each beat (blank stays blank!)
+            val captions = (0 until 4).map { config.captions.getOrNull(it)?.trim().orEmpty() }
+            captions.forEachIndexed { idx, cap ->
+                val start = if (idx == 0) 150 else beats[idx - 1] + 150
+                val end = if (idx == 3) total - 200 else beats[idx] - 120
+                if (cap.isNotBlank() && end > start + 200) {
+                    layers += textLayer(
+                        id = 40 + idx,
+                        label = "Caption ${idx + 1}",
+                        s = start,
+                        e = end,
+                        x = 540.0,
+                        y = 1665.0,
+                        slideFromY = 1715.0,
+                        size = 22.0,
+                        scale = 1.65,
+                        wrapWidth = 560,
+                        color = "#ffffffff",
+                        text = cap,
+                        letterSpacing = 0.06,
+                        fadeIn = 0.42,
+                        fadeOut = 0.38,
+                        glowColor = "#ffffd27a",
+                        glowAlpha = 0.35
+                    )
+                    effectTotal += 3
+                }
             }
         }
 
