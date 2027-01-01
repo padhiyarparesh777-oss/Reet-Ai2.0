@@ -236,7 +236,8 @@ private fun TeamsHome(
     val members by TeamCore.members.collectAsState()
     val version by TeamCore.version.collectAsState()
     var tab by rememberSaveable { mutableStateOf(0) }
-    val pager = rememberPagerState(initialPage = tab) { 4 }
+    val pager = rememberPagerState(initialPage = tab) { 5 }
+    val navScope = rememberCoroutineScope()
     LaunchedEffect(pager.currentPage) { tab = pager.currentPage }
     var pickFor by remember { mutableStateOf(false) }
     var newTeam by remember { mutableStateOf(false) }
@@ -246,9 +247,10 @@ private fun TeamsHome(
     val notices: @Composable () -> Unit = {
         HeldStrip()
         NeedsStrip(onNeeds)
+        DevTeamStatusBanner(onOpenDashboard = { navScope.launch { pager.animateScrollToPage(4) } })
     }
     TeamsPager(
-        pager, listOf(L.teams.screen.people, L.teams.screen.chats, L.teams.screen.tasks, L.teams.screen.activity),
+        pager, listOf(L.teams.screen.people, L.teams.screen.chats, L.teams.screen.tasks, L.teams.screen.activity, L.teams.dev.tabTitle),
         L.teams.screen.teams, onClose, L.teams.screen.more,
         actions = { close ->
             ChatMenuRow(L.teams.screen.routines) { close(); onRoutines() }
@@ -281,6 +283,7 @@ private fun TeamsHome(
                 }
                 ChatDropdownMenu(anchor, open, { open = false }, visual = { Icon(Icons.Outlined.Add, null) }) {
                     ChatMenuRow(L.teams.screen.newMember) { open = false; onNewMember() }
+                    ChatMenuRow(L.teams.dev.tabTitle) { open = false; navScope.launch { pager.animateScrollToPage(4) } }
                     ChatMenuRow(L.teams.screen.fromATemplate) { open = false; onPlan(null) }
                     if (members.isNotEmpty()) {
                         ChatMenuRow(L.teams.screen.newTeam, Icons.Outlined.Groups) { open = false; newTeam = true }
@@ -296,7 +299,8 @@ private fun TeamsHome(
             0 -> PeopleByTeam(vm, members, version, onMember, onNewMember, onTeam, bars, notices)
             1 -> ChatsAll(members, version, onOpenChat, onChatRoute, bars, notices)
             2 -> TasksList(null, version, onTask, bars, notices)
-            else -> ActivityFeed(version, bars, notices)
+            3 -> ActivityFeed(version, bars, notices)
+            else -> DevTeamDashboard(vm, bars, notices)
         }
     }
     if (newTeam) TeamDialog(existing = null, onDismiss = { newTeam = false }, onCreated = onTeam)

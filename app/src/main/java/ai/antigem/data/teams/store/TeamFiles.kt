@@ -16,6 +16,7 @@ class TeamFiles(val root: File) {
     val membersDir: File get() = File(root, "members")
     val teamsDir: File get() = File(root, "teams")
     val companyFile: File get() = File(root, "company.json")
+    val devTeamFile: File get() = File(root, "dev_team.json")
     val youFile: File get() = File(root, "YOU.md")
     val dbFile: File get() = File(root, "teams.db")
 
@@ -27,6 +28,13 @@ class TeamFiles(val root: File) {
     fun readCompany(): CompanySettings = readJson(companyFile) { TeamJson.decodeFromString(CompanySettings.serializer(), it) } ?: CompanySettings()
 
     fun writeCompany(c: CompanySettings) = writeText(companyFile, TeamJson.encodeToString(CompanySettings.serializer(), c))
+
+    fun readDevTeamConfig(): ai.antigem.data.teams.dev.DevTeamConfig =
+        readJson(devTeamFile) { TeamJson.decodeFromString(ai.antigem.data.teams.dev.DevTeamConfig.serializer(), it) }
+            ?: ai.antigem.data.teams.dev.DevTeamConfig()
+
+    fun writeDevTeamConfig(c: ai.antigem.data.teams.dev.DevTeamConfig) =
+        writeText(devTeamFile, TeamJson.encodeToString(ai.antigem.data.teams.dev.DevTeamConfig.serializer(), c))
 
     fun readYou(): String = readText(youFile)
 

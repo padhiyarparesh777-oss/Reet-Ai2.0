@@ -115,6 +115,7 @@ object TeamCore {
             }
             _startupState.value = StartupState.READY
             bump()
+            runCatching { ai.antigem.data.teams.dev.DevTeamOrchestrator.init() }
             ai.antigem.data.teams.mail.Scheduler.start()
             ai.antigem.data.teams.mail.Scheduler.kick()
             ai.antigem.data.teams.safety.Broker.start()

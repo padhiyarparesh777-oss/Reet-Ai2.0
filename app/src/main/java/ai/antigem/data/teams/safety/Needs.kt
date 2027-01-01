@@ -100,6 +100,7 @@ object TeamNeeds {
                 "lesson" -> ai.antigem.data.teams.growth.Growth.answerLesson(item, keep = action == "accept", text = text?.takeIf { it.isNotBlank() })
                 // a member's routine suggestion: only the user's Accept creates it (docs/teams/04-tasks.md § Recurring)
                 "routine" -> ai.antigem.data.teams.timers.Routines.answerSuggestion(item, accept = action == "accept")
+                "dev_approval" -> ai.antigem.data.teams.dev.DevTeamOrchestrator.resolveApproval(item.itemId, approved = action == "approve", note = text)
                 "budget" -> if (action == "raise") {
                     val co = c.files.readCompany()
                     c.saveCompany(co.copy(capRaisedOn = Budget.today()))

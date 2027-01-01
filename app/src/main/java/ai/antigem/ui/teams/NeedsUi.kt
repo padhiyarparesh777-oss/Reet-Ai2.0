@@ -95,6 +95,7 @@ internal fun NeedRow(item: TeamNeeds.Item) {
                         "rule" -> L.teams.needsUi.nameSuggestsATeamRule(m?.name ?: "A lead")
                         "lesson" -> L.teams.needsUi.nameWantsToKeepALesson(m?.name ?: L.teams.needsUi.aMember)
                         "routine" -> L.teams.needsUi.nameSuggestsARoutine(m?.name ?: L.teams.needsUi.aMember)
+                        "dev_approval" -> L.teams.dev.approvalTitle
                         else -> L.teams.needsUi.setup
                     },
                     style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold
@@ -135,6 +136,10 @@ internal fun NeedRow(item: TeamNeeds.Item) {
             "routine" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { TeamNeeds.answer(item, "accept") }) { Text(L.teams.needsUi.accept) }
                 OutlinedButton(onClick = { TeamNeeds.answer(item, "no") }) { Text(L.teams.needsUi.no) }
+            }
+            "dev_approval" -> FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedButton(onClick = { TeamNeeds.answer(item, "approve") }) { Text(L.teams.needsUi.allowOnce) }
+                OutlinedButton(onClick = { TeamNeeds.answer(item, "deny", text.ifBlank { "Denied from Needs you" }) }) { Text(L.teams.needsUi.deny) }
             }
             "budget" -> Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 OutlinedButton(onClick = { TeamNeeds.answer(item, "raise") }) { Text(L.teams.needsUi.noLimitToday) }

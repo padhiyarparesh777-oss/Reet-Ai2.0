@@ -63,6 +63,7 @@ internal object SettingsSearchData {
                 SettingsSection.JARVIS_AVATAR -> "custom avatar images orb"
                 SettingsSection.JARVIS_SHORTCUTS -> "voice commands phrases stop repeat interrupt"
                 SettingsSection.JARVIS_COMMAND_CENTER -> "manager autopilot"
+                SettingsSection.TEAMS_DEV -> "autonomous dev team opencode antigravity voice report retries models"
                 SettingsSection.TEAMS_FRESH -> "new chat context reset summary"
                 SettingsSection.TEAMS_RULE -> "idle tokens smart always continue"
                 SettingsSection.TEAMS_NOTIFICATIONS -> "alerts quiet hours schedule"

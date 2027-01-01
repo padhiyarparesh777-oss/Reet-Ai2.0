@@ -70,6 +70,40 @@ class TeamsDb(context: Context, file: File) : SQLiteOpenHelper(context, file.abs
             db.execSQL("ALTER TABLE lines ADD COLUMN workMs INTEGER NOT NULL DEFAULT 0")
             db.execSQL("CREATE INDEX chat_sessions ON sessions(chatId, archived, createdAt DESC, id)")
         }
+        // v9: Autonomous Dev Team execution history & structured logs
+        if (9 in upgrades) {
+            db.execSQL(
+                "CREATE TABLE IF NOT EXISTS dev_runs (id TEXT PRIMARY KEY, taskNum INTEGER NOT NULL, " +
+                    "stage TEXT NOT NULL, startedAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, payload TEXT NOT NULL)"
+            )
+            db.execSQL("CREATE INDEX IF NOT EXISTS dev_runs_started ON dev_runs(startedAt DESC)")
+        }
+    }
+
+    // ------------------------------------------------------------------ autonomous dev team runs
+
+    fun putDevRun(id: String, taskNum: Int, stage: String, startedAt: Long, updatedAt: Long, payload: String) {
+        writableDatabase.insertWithOnConflict("dev_runs", null, ContentValues().apply {
+            put("id", id); put("taskNum", taskNum); put("stage", stage)
+            put("startedAt", startedAt); put("updatedAt", updatedAt); put("payload", payload)
+        }, SQLiteDatabase.CONFLICT_REPLACE)
+    }
+
+    fun devRuns(limit: Int = 50): List<ai.antigem.data.teams.dev.DevTaskRecord> =
+        readableDatabase.query("dev_runs", arrayOf("payload"), null, null, null, null, "startedAt DESC", limit.toString()).use { c ->
+            generateSequence {
+                if (!c.moveToNext()) null
+                else runCatching {
+                    ai.antigem.data.teams.TeamJson.decodeFromString(
+                        ai.antigem.data.teams.dev.DevTaskRecord.serializer(),
+                        c.getString(0)
+                    )
+                }.getOrNull()
+            }.toList()
+        }
+
+    fun deleteDevRun(id: String) {
+        writableDatabase.delete("dev_runs", "id = ?", arrayOf(id))
     }
 
     internal fun chatSessions(chatId: String, offset: Int, limit: Int): List<TeamSession> =
@@ -504,7 +538,7 @@ class TeamsDb(context: Context, file: File) : SQLiteOpenHelper(context, file.abs
     private fun Cursor.long(col: String): Long = getLong(getColumnIndexOrThrow(col))
 
     companion object {
-        const val VERSION = 8
+        const val VERSION = 9
 
         val SCHEMA_V1 = listOf(
             """CREATE TABLE chats (id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT, memberIds TEXT NOT NULL, hostId TEXT,

@@ -366,6 +366,11 @@ Notes and to-dos are for everyday material. Private Space has separate protectio
 Read aloud plays an answer. Dictation turns speech into a draft. Live calls depend on agent and account support. Jarvis has separate voice, listening, wake and task preferences. When audio is missing check the relevant voice profile, quiet mode, microphone permission and playback route.
 Teams groups AI members with roles, tasks and their own conversations. Member preferences and knowledge can differ from an ordinary chat. Jarvis can coordinate tasks when its tools are configured. Never assume a task finished without a result.
 
+## Autonomous Dev Team in Teams
+Open **Teams → Dev Team** (or type `/dev <request>` in any team chat) to run the autonomous software development workflow: **OpenCode** analyzes the request, inspects the workspace, writes a technical plan and improved implementation spec, audits diffs, and drives correction loops, while **Antigravity** executes code changes and reports modified files.
+Configure voice completion reports, stage progress speech, retry limits, build/test verification toggles, safety approvals, and per-role model overrides (using your existing OpenCode and Antigravity models) under **Settings → Teams → Autonomous Dev Team**.
+Use **Pause**, **Resume**, and **Cancel** on the live dashboard at any time. Destructive commands, credential exposure, and production deploys pause for explicit approval in **Needs you** and the dashboard.
+
 ## Reopen an Antigravity cloud chat
 Open the saved chat and let the cloud agent wake up. The last saved messages can appear before the live history arrives. If you already sent a follow-up, wait for the reply or an approval. If the chat shows **Retry**, tap it to reload the conversation without sending the message again.
 

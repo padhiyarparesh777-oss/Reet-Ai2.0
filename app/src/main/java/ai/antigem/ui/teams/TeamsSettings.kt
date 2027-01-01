@@ -60,9 +60,10 @@ internal fun TeamsSettingsContent(vm: ChatViewModel, visit: SettingsVisit, nav: 
             return@Column
         }
         when (section) {
-            TEAMS -> DirectoryLinks(TEAMS_HISTORY to Icons.Outlined.History, TEAMS_FRESH to Icons.Outlined.ChatBubbleOutline,
+            TEAMS -> DirectoryLinks(TEAMS_DEV to Icons.Outlined.AutoAwesome, TEAMS_HISTORY to Icons.Outlined.History, TEAMS_FRESH to Icons.Outlined.ChatBubbleOutline,
                 TEAMS_NOTIFICATIONS to Icons.Outlined.Notifications, TEAMS_BUDGET to Icons.Outlined.VerifiedUser,
                 TEAMS_KNOWLEDGE to Icons.Outlined.Psychology, open = nav::open)
+            TEAMS_DEV -> DevTeamSettings(vm)
             TEAMS_HISTORY -> ChatsInHistory()
             TEAMS_NOTIFICATIONS -> TeamNotifications(nav::open)
             TEAMS_BUDGET -> BudgetAndPermissions()
@@ -301,4 +302,112 @@ private fun RemovableLine(line: String, consequence: String, remove: () -> Unit)
     if (confirm) AlertDialog(onDismissRequest = { confirm = false }, title = { Text(consequence) }, text = { Text(line) },
         confirmButton = { TextButton(onClick = { confirm = false; remove() }) { Text(L.common.remove) } },
         dismissButton = { TextButton(onClick = { confirm = false }) { Text(L.common.cancel) } })
+}
+
+@Composable
+private fun DevTeamSettings(vm: ChatViewModel) {
+    val cfg by ai.antigem.data.teams.dev.DevTeamOrchestrator.config.collectAsState()
+    val scope = rememberCoroutineScope()
+    val enabledAgents by vm.enabledAgents.collectAsState()
+    val ocState by vm.openCodeBackend.state.collectAsState()
+    val ocModels by vm.openCodeBackend.availableModels.collectAsState()
+    val hubState by vm.systemConnectionState.collectAsState()
+    val agyModels by vm.agyBackend.enabledModels.collectAsState()
+    val liveModels = remember(enabledAgents, ocState, ocModels, hubState, agyModels, cfg.updatedAt) {
+        ai.antigem.data.teams.dev.DevModelRouter.availableModels(vm)
+    }
+    val save = ai.antigem.data.teams.dev.DevTeamOrchestrator::updateConfig
+
+    SettingsCardRow {
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.voiceReport,
+            hint = L.teams.dev.voiceReportHint, keywords = "tts speak audio report") {
+            SettingsSwitch(L.teams.dev.voiceReport, cfg.voiceReportEnabled,
+                { save(cfg.copy(voiceReportEnabled = it)) }, hint = L.teams.dev.voiceReportHint)
+        }
+        SettingsRule()
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.voiceProgress,
+            hint = L.teams.dev.voiceProgressHint, keywords = "tts stage progress") {
+            SettingsSwitch(L.teams.dev.voiceProgress, cfg.voiceSpeakProgress,
+                { save(cfg.copy(voiceSpeakProgress = it)) }, hint = L.teams.dev.voiceProgressHint)
+        }
+        SettingsRule()
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(L.teams.dev.testVoice, style = MaterialTheme.typography.bodyLarge)
+            TextButton(onClick = { scope.launch { ai.antigem.data.teams.dev.DevVoiceReporter.speakTest() } }) {
+                Text(L.teams.dev.speakReport)
+            }
+        }
+    }
+
+    SettingsCardRow {
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.autoBuild,
+            hint = L.teams.dev.autoBuildHint, keywords = "build verify gradle npm") {
+            SettingsSwitch(L.teams.dev.autoBuild, cfg.autoVerifyBuild,
+                { save(cfg.copy(autoVerifyBuild = it)) }, hint = L.teams.dev.autoBuildHint)
+        }
+        SettingsRule()
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.autoTests,
+            hint = L.teams.dev.autoTestsHint, keywords = "tests verify pytest gradle npm") {
+            SettingsSwitch(L.teams.dev.autoTests, cfg.autoVerifyTests,
+                { save(cfg.copy(autoVerifyTests = it)) }, hint = L.teams.dev.autoTestsHint)
+        }
+        SettingsRule()
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.safetyGate,
+            hint = L.teams.dev.safetyGateHint, keywords = "approval destructive deploy credentials") {
+            SettingsSwitch(L.teams.dev.safetyGate, cfg.requireApprovalForDestructive,
+                { save(cfg.copy(requireApprovalForDestructive = it)) }, hint = L.teams.dev.safetyGateHint)
+        }
+        SettingsRule()
+        SearchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.maxRetries,
+            hint = L.teams.dev.maxRetriesHint, keywords = "loop retry limit corrections") {
+            SettingsChoice(
+                L.teams.dev.maxRetries,
+                cfg.maxCorrectionRetries,
+                (1..6).map { it to it.toString() }
+            ) { save(cfg.copy(maxCorrectionRetries = it)) }
+        }
+    }
+
+    TeamCard {
+        Text(
+            L.teams.dev.roleModels,
+            Modifier.searchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.roleModels, hint = L.teams.dev.roleModelsHint, keywords = "model router opencode antigravity"),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(L.teams.dev.roleModelsHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        ai.antigem.data.teams.dev.DevRole.entries.forEach { role ->
+            val agentFilter = role.preferredAgent
+            val choices = listOf("" to "Auto (${agentFilter})") +
+                liveModels.filter { it.agent == agentFilter }.map { it.id to "${it.displayName} (${it.tier})" }
+            SettingsChoice(
+                "${role.label} · $agentFilter",
+                cfg.roleModels[role.name].orEmpty(),
+                choices
+            ) { selected ->
+                val next = cfg.roleModels.toMutableMap()
+                if (selected.isBlank()) next.remove(role.name) else next[role.name] = selected
+                save(cfg.copy(roleModels = next))
+            }
+        }
+    }
+
+    TeamCard {
+        Text(
+            L.teams.dev.provisionMembers,
+            Modifier.searchableSetting(SettingsSection.TEAMS_DEV, L.teams.dev.provisionMembers, hint = L.teams.dev.provisionMembersHint, keywords = "lead executor create team"),
+            style = MaterialTheme.typography.titleMedium
+        )
+        Text(L.teams.dev.provisionMembersHint, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        TextButton(onClick = {
+            ai.antigem.data.teams.dev.DevTeamOrchestrator.ensureDevTeamMembers()
+                .onSuccess { ai.antigem.ui.components.AppToastHelper.showToast(it, ai.antigem.ui.components.ChatToastType.SUCCESS) }
+                .onFailure { ai.antigem.ui.components.AppToastHelper.showToast(it.message ?: "Failed", ai.antigem.ui.components.ChatToastType.ERROR) }
+        }) {
+            Text(L.teams.dev.provisionMembers)
+        }
+    }
 }

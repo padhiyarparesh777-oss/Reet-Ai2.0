@@ -31,8 +31,17 @@ object JarvisTeams {
             val needs = TeamNeeds.items.value
             appendLine(if (needs.isEmpty()) "Needs you: nothing." else "Needs you (answer with jarvis_teams_answer id=…):")
             needs.forEach { n -> appendLine("- id=${n.id} · ${n.kind} · ${c.member(n.memberId)?.name ?: "Teams"}: ${n.text.take(200).replace('\n', ' ')} (${n.why})") }
+            ai.antigem.data.teams.dev.DevTeamOrchestrator.currentRun.value?.let { r ->
+                appendLine("Autonomous Dev Team: #${r.taskNum} · ${r.stage.label} · agent=${r.activeAgent.ifBlank { "idle" }} · model=${r.currentModel.ifBlank { "-" }} · build=${r.verification.buildStatus} · test=${r.verification.testStatus}")
+            }
         }.trim()
     }
+
+    /** Launches an Autonomous Dev Team run (OpenCode Leader + Antigravity Executor). */
+    fun startDevRun(request: String, workspacePath: String? = null): Result<String> =
+        ai.antigem.data.teams.dev.DevTeamOrchestrator.submitRequest(request, workspacePath).map { r ->
+            "Autonomous Dev Team #${r.taskNum} started (${r.runId}) in ${r.workspacePath}."
+        }
 
     /** The user's request to [to] (a member or team): as a task (default) or a message. Returns at once. */
     fun send(to: String, text: String, asTask: Boolean, title: String?): Result<String> = runCatching {

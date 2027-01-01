@@ -53,6 +53,15 @@ object ChatEngine {
     fun postUser(chatId: String, text: String, replyTo: Long? = null) {
         val chat0 = c.db.chat(chatId) ?: return
         val chat = if (chat0.kind == ChatKind.SIDE) chat0.copy(kind = ChatKind.GROUP, hostId = chat0.memberIds.firstOrNull()).also { c.db.putChat(it) } else chat0
+        // "/dev <request>": launches the Autonomous Dev Team (OpenCode Leader + Antigravity Executor)
+        if (text.trimStart().startsWith("/dev ", true)) {
+            val req = text.trimStart().substring(5).trim()
+            c.db.addLine(ChatLine(chatId = chatId, speaker = "user", text = text))
+            ai.antigem.data.teams.dev.DevTeamOrchestrator.submitRequest(req, chatId = chatId)
+                .onFailure { note(chatId, "Could not start Dev Team: ${it.message}", null) }
+            c.bump()
+            return
+        }
         // "/task @Raj fix the login": a task for that member (or the host), its card in this chat
         if (text.trimStart().startsWith("/task ", true)) {
             val body = text.trimStart().substring(6).trim()

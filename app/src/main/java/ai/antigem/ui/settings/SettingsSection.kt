@@ -187,6 +187,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     JARVIS_CONTEXT({ L.settings.assistants.context }, { "" }),
     JARVIS_FRESH({ L.settings.assistants.fresh }, { "" }),
     TEAMS_HISTORY({ L.settings.assistants.history }, { "" }),
+    TEAMS_DEV({ L.teams.dev.pageTitle }, { L.teams.dev.pageHint }),
     TEAMS_FRESH({ L.teams.settings.freshChats }, { "" }),
     TEAMS_NOTIFICATIONS({ L.teams.settings.notifications }, { "" }),
     TEAMS_BUDGET({ L.settings.assistants.budget }, { "" }),
@@ -278,7 +279,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         JARVIS_RESULTS, JARVIS_ANNOUNCEMENTS, JARVIS_COMMAND_CENTER -> JARVIS_TASKS
         JARVIS_CONVERSATION, JARVIS_OUTSIDE, JARVIS_AVATAR -> JARVIS_SCREEN
         JARVIS_VISIBILITY, JARVIS_CONTEXT, JARVIS_FRESH -> JARVIS_CHAT
-        TEAMS_HISTORY, TEAMS_FRESH, TEAMS_NOTIFICATIONS, TEAMS_BUDGET, TEAMS_KNOWLEDGE -> TEAMS
+        TEAMS_HISTORY, TEAMS_DEV, TEAMS_FRESH, TEAMS_NOTIFICATIONS, TEAMS_BUDGET, TEAMS_KNOWLEDGE -> TEAMS
         TEAMS_RULE -> TEAMS_FRESH
         TEAMS_CARRY -> TEAMS_RULE
         GLASS_MOTION, CHAT_WALLPAPER, THEMES, TEXT_SIZE, CUSTOM_FONTS, PETS -> APPEARANCE
