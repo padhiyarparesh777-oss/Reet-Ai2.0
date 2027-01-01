@@ -123,7 +123,7 @@ internal class SettingsSearchIndex(entries: List<SettingsIndexEntry>) {
             "AGENTS" -> listOf("NOTIFICATIONS")
             "TERMINAL" -> listOf("TERMINAL_CONNECTION", "TERMINAL_TEXT", "TERMINAL_STARTUP", "TERMINAL_SESSIONS", "TERMINAL_KEYBOARD", "TERMINAL_GESTURES", "CUSTOM_FONTS")
             "APPEARANCE" -> listOf("GLASS_MOTION", "CHAT_HEADER", "AGENT_PICKER", "CHAT_SIDEBAR", "CHAT_JUMP", "MESSAGE_DETAILS", "AGENT_STEPS", "CHAT_LINKS", "THEMES", "TEXT_SIZE", "HOME_TERMINAL")
-            "PETS" -> listOf("PET_ADD", "PET_BEHAVIOR", "PET_OUTSIDE", "PET_POWER")
+            "PETS" -> listOf("PET_ADD", "PET_BEHAVIOR", "PET_OUTSIDE", "PET_POWER", "PET_JARVIS", "PET_VOICE_CALL", "PET_AI_AUDIT", "PET_SCREEN_CONTROL", "PET_MEMORY_CHECKIN", "PET_CONNECTIONS")
             else -> return null
         }
         return owners.firstNotNullOfOrNull { owner ->

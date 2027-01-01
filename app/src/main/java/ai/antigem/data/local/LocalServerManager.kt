@@ -79,7 +79,9 @@ object LocalServerManager {
                 } catch (failure: Exception) {
                     ensureActive()
                     Log.e(TAG, "Local server operation failed", failure)
-                    _status.value = LocalServerStatus.Error(failure.message ?: L.local.serverManager.operationFailed)
+                    val msg = failure.message ?: L.local.serverManager.operationFailed
+                    _status.value = LocalServerStatus.Error(msg)
+                    ai.antigem.data.monitor.ReetMonitorController.recordServiceFailure("LocalServerManager", msg, failure)
                 }
             }
         }.also {
@@ -579,6 +581,7 @@ object LocalServerManager {
         if (!AuthPreferences.isRemoteEndpoint() && !awaitPortRelease()) {
             // Never launch another bridge on a port that has not been released.
             _status.value = LocalServerStatus.Error(L.local.serverManager.portBusy)
+            ai.antigem.data.monitor.ReetMonitorController.recordServiceFailure("LocalServerManager", L.local.serverManager.portBusy)
             return
         }
 
@@ -633,6 +636,7 @@ object LocalServerManager {
             recoveryEnabled = true
         } else if (!session.isExited.value) {
             _status.value = LocalServerStatus.Error(L.local.serverManager.startTimeout)
+            ai.antigem.data.monitor.ReetMonitorController.recordServiceFailure("LocalServerManager", L.local.serverManager.startTimeout)
         }
         exitObserverJob = managerScope.launch {
             session.isExited.first { it }
@@ -660,6 +664,7 @@ object LocalServerManager {
         if (!start.ok) {
             Log.e(TAG, "[ServerManager] Ubuntu chroot start failed: ${start.message}")
             _status.value = LocalServerStatus.Error("Ubuntu chroot: ${start.message}")
+            ai.antigem.data.monitor.ReetMonitorController.recordServiceFailure("LocalServerManager", "Ubuntu chroot: ${start.message}")
             return
         }
         // `rish` and `android-su` in the chroot (and the port/key they read), off the start path
@@ -687,6 +692,7 @@ object LocalServerManager {
             if (!r.ok) {
                 Log.e(TAG, "[ServerManager] Ubuntu chroot bridge start failed: ${r.message()}")
                 _status.value = LocalServerStatus.Error("Ubuntu chroot bridge: ${r.message()}")
+                ai.antigem.data.monitor.ReetMonitorController.recordServiceFailure("LocalServerManager", "Ubuntu chroot bridge: ${r.message()}")
                 return
             }
             prefs.edit().putString(KEY_CHROOT_BRIDGE_COMMAND, command).apply()

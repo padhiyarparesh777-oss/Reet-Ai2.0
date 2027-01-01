@@ -52,6 +52,11 @@ internal object SettingsHomeIcons {
         moveTo(12f, 8.5f); lineTo(9f, 12.5f); horizontalLineTo(13f); lineTo(10f, 15.5f)
     }
 
+    val Pulse = icon("Pulse") {
+        box(2.5f, 4f, 19f, 16f, 3f)
+        moveTo(5.5f, 12.5f); lineTo(9f, 12.5f); lineTo(11f, 8.5f); lineTo(13.5f, 16f); lineTo(15.5f, 12.5f); lineTo(18.5f, 12.5f)
+    }
+
     val Sidebar = icon("Sidebar") {
         box(2.5f, 4f, 19f, 16f, 3f)
         moveTo(9f, 4f); verticalLineTo(20f)

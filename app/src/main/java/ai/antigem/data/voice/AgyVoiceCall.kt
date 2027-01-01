@@ -720,15 +720,15 @@ object AgyVoiceCall {
         note(s, L.voice.agyVoiceCall.callFailedMessage(message))
         val st = _state.value
         val now = SystemClock.elapsedRealtime()
-        val details = AgyVoiceDiagnostics.immediate(
-            AgyVoiceDiagnostics.Facts(
+        val facts = AgyVoiceDiagnostics.Facts(
                 error = message, cause = s.lastFailure, startedAtWall = st.startedAtWall, failedAtWall = System.currentTimeMillis(),
                 sinceStartMs = now - s.startedAt, openForMs = s.openedAt.takeIf { it > 0 }?.let { now - it },
                 framesIn = s.framesIn, lastFrame = s.lastFrame, listened = st.connectedAt > 0, handshake = s.handshake,
                 closeCode = s.closeCode, closeReason = s.closeReason, conversationId = s.conversationId, voice = s.voice,
                 language = s.language, planModel = s.planModel, linkRetries = s.linkRetries
             )
-        )
+        val details = AgyVoiceDiagnostics.immediate(facts)
+        AgyVoiceDiagnostics.reportFailure(facts, details)
         Log.e(TAG, "voice call failed: $message\n" + details.joinToString("\n"))
         _state.update {
             it.copy(

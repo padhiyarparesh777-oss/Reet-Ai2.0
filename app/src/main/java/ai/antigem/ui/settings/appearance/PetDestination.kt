@@ -87,6 +87,12 @@ internal fun PetDestination(
         PET_BEHAVIOR -> PetBehavior(s, prefs::update)
         PET_OUTSIDE -> PetOutside(s, enabled, prefs::update)
         PET_POWER -> PetPowerPage(s, prefs::update)
+        PET_JARVIS -> PetJarvisPage(s, open, prefs::update)
+        PET_VOICE_CALL -> PetVoiceCallPage(s, prefs::update)
+        PET_AI_AUDIT -> PetAiAuditPage(s, prefs::update)
+        PET_SCREEN_CONTROL -> PetScreenControlPage(s, prefs::update)
+        PET_MEMORY_CHECKIN -> PetMemoryCheckInPage(s, prefs::update)
+        PET_CONNECTIONS -> PetConnectionsPage(open)
         PET_EDIT -> {
             val id = (route as SettingsRoute.Pet).id
             val kind = PetKind.entries.firstOrNull { it != PetKind.PACK && it.id == id }
@@ -139,15 +145,6 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                 }
             }
         }
-        part("permissions", "card") {
-            PetPermissionsCard(open)
-        }
-        part("jarvis_hub", "card") {
-            PetUnifiedJarvisCard(open)
-        }
-        part("quick_actions", "card") {
-            PetQuickCommandsCard(s)
-        }
         part("pets", "links") {
             with(ai.antigem.ui.settings.home.SettingsHomeIcons) {
                 ai.antigem.ui.settings.home.DirectoryLinks(MY_PETS to Paw, PET_ADD to Add, PET_STORE to Store, open = open)
@@ -159,29 +156,19 @@ private fun PetsPage(prefs: PetPreferences, enabled: Boolean, s: PetSettings, op
                     PET_POWER to Power, open = open)
             }
         }
-        part("pet_ai_backend", "card") {
-            PetAiBackendCard(s, prefs::update)
-        }
-        part("pet_chat_auditor", "card") {
-            PetChatAuditorCard(s, prefs::update)
-        }
-        part("live_screen_share", "card") {
-            PetLiveScreenShareCard(s, prefs::update)
-        }
-        part("live_awareness", "card") {
-            PetLiveAwarenessCard(s, prefs::update)
-        }
-        part("checkin", "card") {
-            PetCheckInCard(s, prefs::update)
-        }
-        part("memory_learn", "card") {
-            PetMemoryAndLearnCard(s, prefs::update)
-        }
-        part("live_call", "card") {
-            PetLiveCallCard(s, prefs::update)
-        }
-        part("jarvis_accounts", "card") {
-            PetAccountsAndJarvisCard(s, prefs::update)
+        part("assistant_links", "links") {
+            SettingsGroupLabel(L.pets.sections.assistantTitle)
+            with(ai.antigem.ui.settings.home.SettingsHomeIcons) {
+                ai.antigem.ui.settings.home.DirectoryLinks(
+                    PET_JARVIS to Agents,
+                    PET_VOICE_CALL to Voice,
+                    PET_AI_AUDIT to Chat,
+                    PET_SCREEN_CONTROL to Device,
+                    PET_MEMORY_CHECKIN to Clock,
+                    PET_CONNECTIONS to Recovery,
+                    open = open
+                )
+            }
         }
     }
 }

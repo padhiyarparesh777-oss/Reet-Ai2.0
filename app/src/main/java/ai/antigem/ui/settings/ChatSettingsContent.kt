@@ -124,7 +124,7 @@ internal fun ChatSettingsContent(
                     onGone = { nav.missingEntity(visit.id) }) {
                     nav.open(SettingsRoute.LanguageTexts(it))
                 }
-                PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_STORE, PET_EDIT ->
+                PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_JARVIS, PET_VOICE_CALL, PET_AI_AUDIT, PET_SCREEN_CONTROL, PET_MEMORY_CHECKIN, PET_CONNECTIONS, PET_STORE, PET_EDIT ->
                     PetDestination(pets, route, nav::open, { nav.open(SettingsRoute.Pet(it)) }, nav::done,
                         { if (nav.visit.id == visit.id && !nav.searchOpen) nav.back() },
                         { nav.missingEntity(visit.id) })
@@ -264,6 +264,7 @@ internal fun ChatSettingsContent(
                     onTurnedOff = { nav.open(MAIN) },
                     onCloseSettings = nav::done
                 )
+                REET_MONITOR -> ai.antigem.ui.monitor.ReetMonitorScreen()
                 DEV_LOGS -> DeveloperLogScreen()
                 DEV_RUNTIME -> DeveloperRuntimeScreen()
                 TROUBLESHOOT -> TroubleshootScreen(nav::open)
@@ -307,7 +308,7 @@ private fun SettingsDestination(
             MESSAGE_QUEUE, STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS, CHAT_NAVIGATION, THEMES, TEXT_SIZE, GLASS_MOTION, CHAT_WALLPAPER, CUSTOM_FONTS, APPEARANCE, FLOATING_PILLS, TERMUX_SUPPORT, TERMUX_API, TERMINAL,
             TERMINAL_TEXT, TERMINAL_STARTUP, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
             TERMINAL_CONNECTION, TERMINAL_GESTURES, TERMINAL_LINUX, X11_DESKTOP,
-            LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
+            LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_JARVIS, PET_VOICE_CALL, PET_AI_AUDIT, PET_SCREEN_CONTROL, PET_MEMORY_CHECKIN, PET_CONNECTIONS, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
             JARVIS, JARVIS_AGENT, JARVIS_PERSONALITY, JARVIS_SETUP,
             JARVIS_WAKE, JARVIS_LISTEN, JARVIS_VOICE, JARVIS_TASKS,
             JARVIS_APPROVALS, JARVIS_SCREEN, JARVIS_CHAT, JARVIS_SEND,
@@ -323,7 +324,7 @@ private fun SettingsDestination(
             AGY_RULES, AGY_PROJECTS, AGY_APPROVAL,
             ANTIGRAVITY, CLAUDE, CODEX, DSH, OPENCODE, AGY_CLI, AGY_VOICE, AGY_CLOUD, HOME_SCREEN,
             WEBVIEW_EXTENSIONS, PLUGIN_REPOSITORIES, PLUGIN_AUTHORS, MCP, AGY_MCP_CATALOG, SKILLS_PLUGINS, AGY_PLUGINS,
-            UPDATES, DONATE, DEVELOPER, DEV_RUNTIME, DEV_LOGS, PROJECT_CHECKPOINTS, CHANGELOG,
+            UPDATES, DONATE, DEVELOPER, REET_MONITOR, DEV_RUNTIME, DEV_LOGS, PROJECT_CHECKPOINTS, CHANGELOG,
             SLASH_COMMANDS, FILE_PICKER, BACKUPS, DATA_PROTECTION, COMMANDS, DIAGNOSTICS, ABOUT -> render(target, chroot)
             CLAUDE_PAGE, CODEX_PAGE, DSH_PAGE -> render(target, chroot)
             else -> LegacySettingsBody { render(target, chroot) }

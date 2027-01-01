@@ -55,7 +55,15 @@ object ChatCompletionMonitor {
         app = application
         prefs = application.getSharedPreferences("chat_alerts", Context.MODE_PRIVATE)
         _vibrate.value = prefs?.getBoolean("vibrate_on_complete", true) ?: true
-        scope.launch { loop(vm) }
+        scope.launch {
+            runCatching { loop(vm) }.onFailure { err ->
+                ai.antigem.data.monitor.ReetMonitorController.recordAgentFailure(
+                    source = "ChatCompletionMonitor",
+                    message = err.message ?: err.javaClass.simpleName,
+                    throwable = err
+                )
+            }
+        }
     }
 
     /**

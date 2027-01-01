@@ -47,6 +47,7 @@ internal fun SettingsHome(access: SettingsAvailability, open: (SettingsSection) 
     )
     val app = buildList {
         if (access.allows(ANALYTICS)) add(row(ANALYTICS, Icons.Outlined.Shield, blue))
+        add(row(REET_MONITOR, icons.Pulse, orange))
         add(row(DATA_RECOVERY, icons.Recovery, green))
         add(row(ABOUT_HELP, icons.Info, blue))
         if (access.allows(DEVELOPER)) add(row(DEVELOPER, icons.Developer, violet))

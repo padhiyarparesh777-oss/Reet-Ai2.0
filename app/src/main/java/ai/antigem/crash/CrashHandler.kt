@@ -35,7 +35,9 @@ object CrashHandler {
         runCatching { app.registerActivityLifecycleCallbacks(CrashBreadcrumbs.activityCallbacks) }
         Thread.setDefaultUncaughtExceptionHandler { thread, error ->
             val shown = runCatching {
-                reportFile(app).apply { parentFile?.mkdirs() }.writeText(buildReport(app, thread, error))
+                val report = buildReport(app, thread, error)
+                reportFile(app).apply { parentFile?.mkdirs() }.writeText(report)
+                runCatching { ai.antigem.data.monitor.ReetMonitorController.recordCrashSync(app, thread, error, report) }
                 app.startActivity(
                     Intent(app, CrashActivity::class.java)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

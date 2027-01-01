@@ -264,26 +264,72 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
                     Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)
             }
         }
-        Spacer(Modifier.height(SettingsGap))
-        PetAiBackendCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetChatAuditorCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetLiveScreenShareCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetLiveAwarenessCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetCheckInCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetMemoryAndLearnCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
-        PetPermissionsCard()
-        Spacer(Modifier.height(SettingsGap))
+    }
+}
+
+@Composable
+internal fun PetJarvisPage(s: PetSettings, open: (SettingsSection) -> Unit, update: PetUpdate) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
+        PetUnifiedJarvisCard(open)
         PetAccountsAndJarvisCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
+    }
+}
+
+@Composable
+internal fun PetVoiceCallPage(s: PetSettings, update: PetUpdate) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
         PetLiveCallCard(s, update)
-        Spacer(Modifier.height(SettingsGap))
         PetVoiceCard(s, update)
+    }
+}
+
+@Composable
+internal fun PetAiAuditPage(s: PetSettings, update: PetUpdate) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
+        PetAiBackendCard(s, update)
+        PetChatAuditorCard(s, update)
+    }
+}
+
+@Composable
+internal fun PetScreenControlPage(s: PetSettings, update: PetUpdate) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
+        PetLiveScreenShareCard(s, update)
+        PetLiveAwarenessCard(s, update)
+        PetQuickCommandsCard(s)
+    }
+}
+
+@Composable
+internal fun PetMemoryCheckInPage(s: PetSettings, update: PetUpdate) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
+        PetCheckInCard(s, update)
+        PetMemoryAndLearnCard(s, update)
+    }
+}
+
+@Composable
+internal fun PetConnectionsPage(open: (SettingsSection) -> Unit) {
+    Column(
+        Modifier.fillMaxSize().settingsScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(SettingsGap)
+    ) {
+        PetPermissionsCard(open)
     }
 }
 

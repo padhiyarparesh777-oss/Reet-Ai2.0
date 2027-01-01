@@ -168,6 +168,13 @@ internal fun DeveloperLogScreen() {
                     }
                 }, modifier = Modifier.searchableSetting(SettingsSection.DEV_LOGS, L.common.share,
                     hint = L.settings.developer.logs.shareNote)) { Text(L.common.share) }
+                TextButton(enabled = shown.any { levelRank(it.level) >= levelRank('E') }, onClick = {
+                    val lastError = shown.lastOrNull { levelRank(it.level) >= levelRank('E') }?.text
+                    if (lastError != null) {
+                        ai.antigem.data.monitor.ReetMonitorController.recordLogError("DeveloperLogScreen", lastError)
+                        android.widget.Toast.makeText(context, "Sent latest error to Reet Monitor", android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Text("Monitor") }
             }
             Text(L.settings.developer.logs.shareNote + " " + L.settings.systemPages.logWarning,
                 Modifier.padding(16.dp), style = MaterialTheme.typography.bodySmall)

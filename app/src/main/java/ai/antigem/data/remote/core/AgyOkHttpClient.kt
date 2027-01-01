@@ -38,12 +38,34 @@ object AgyOkHttpClient {
                 AuthPreferences.edgeHeader()?.let { (n, v) -> requestBuilder.header(n, v) }
                 val request = requestBuilder.build()
 
-                val response = chain.proceed(request)
+                val path = chain.request().url.encodedPath
+                val response = try {
+                    chain.proceed(request)
+                } catch (e: java.io.IOException) {
+                    val isTimeout = e is java.net.SocketTimeoutException || e is java.io.InterruptedIOException
+                    ai.antigem.data.monitor.ReetMonitorController.recordApiError(
+                        source = "AgyOkHttpClient",
+                        code = 0,
+                        message = e.message ?: e.javaClass.simpleName,
+                        path = path,
+                        throwable = e,
+                        isTimeout = isTimeout
+                    )
+                    throw e
+                }
 
                 // Check for CSRF expiry (HTTP 401/403 or gRPC status 16 UNAUTHENTICATED)
                 val isCsrfError = response.code == 401 || response.code == 403 || response.header("grpc-status") == "16"
                 if (isCsrfError) {
-                    AgyCsrfManager.instance.notifyCsrfExpired(hubUrl, chain.request().url.encodedPath, usedToken = token)
+                    AgyCsrfManager.instance.notifyCsrfExpired(hubUrl, path, usedToken = token)
+                }
+                if (isCsrfError || response.code >= 500) {
+                    ai.antigem.data.monitor.ReetMonitorController.recordApiError(
+                        source = "AgyOkHttpClient",
+                        code = response.code,
+                        message = response.message.ifBlank { if (isCsrfError) "Auth/CSRF rejected" else "Server error" },
+                        path = path
+                    )
                 }
 
                 response

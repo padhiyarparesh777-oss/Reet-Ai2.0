@@ -940,6 +940,11 @@ object AndroidAutomation {
             svc.awaitIdle(500, 4_000)
             text("Started. ${foreground(svc)}")
         } catch (e: android.content.ActivityNotFoundException) {
+            ai.antigem.data.monitor.ReetMonitorController.recordAutomationFailure(
+                source = "AndroidAutomation",
+                message = "No app can handle intent ${intent.action ?: "unknown"}",
+                cause = e
+            )
             error("No app can handle that intent.")
         }
     }

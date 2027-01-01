@@ -99,6 +99,7 @@ object AntiGemLiveDiagnostics {
         val ideDisp = IdeApiClient.okHttpClient.dispatcher
         val idePool = IdeApiClient.okHttpClient.connectionPool
 
+        val blocked = blockedList.take(6)
         _snapshot.value = DiagnosticsSnapshot(
             activeJvmThreads = totalThreads,
             threadGroupSummary = summary,
@@ -112,7 +113,10 @@ object AntiGemLiveDiagnostics {
             ideIdleConns = idePool.idleConnectionCount(),
             ioLagMs = lag,
             isLagging = lag > 150,
-            topBlockedThreads = blockedList.take(6)
+            topBlockedThreads = blocked
         )
+        if (lag > 150) {
+            ai.antigem.data.monitor.ReetMonitorController.recordIoLag(lag, totalThreads, blocked)
+        }
     }
 }

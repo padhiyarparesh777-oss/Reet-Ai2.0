@@ -98,6 +98,25 @@ internal object AgyVoiceDiagnostics {
         }
     }
 
+    /** Forwards voice call failures into the persistent Reet AI Monitor Agent without altering call logs. */
+    fun reportFailure(f: Facts, details: List<String>) {
+        ai.antigem.data.monitor.ReetMonitorController.recordVoiceFailure(
+            source = "AgyVoiceDiagnostics",
+            message = f.error,
+            cause = f.cause,
+            context = buildMap {
+                put("voice", f.voice)
+                put("framesIn", f.framesIn.toString())
+                put("listened", f.listened.toString())
+                put("closeCode", f.closeCode.toString())
+                put("retries", f.linkRetries.toString())
+                put("sinceStartMs", f.sinceStartMs.toString())
+                f.openForMs?.let { put("openForMs", it.toString()) }
+                f.closeReason?.takeIf { it.isNotBlank() }?.let { put("closeReason", it.take(120)) }
+            }
+        )
+    }
+
     /** What the hub says after the failure: does it still answer, and what it logged (through the bridge). */
     suspend fun fromHub(hubBase: String, startedAtWall: Long, healthClient: OkHttpClient): List<String> = withContext(Dispatchers.IO) {
         val out = mutableListOf<String>()

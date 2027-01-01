@@ -200,6 +200,16 @@ object Troubleshoot {
         logs += collectLogs(app, f, runner)
 
         val findings = findings(f).sortedByDescending { it.level.ordinal }
+        findings.forEach { finding ->
+            if (finding.level == Level.BAD || finding.level == Level.WARN) {
+                ai.antigem.data.monitor.ReetMonitorController.recordDiagnosticsFinding(
+                    source = "Troubleshoot",
+                    title = finding.title,
+                    detail = finding.detail,
+                    isSevere = finding.level == Level.BAD
+                )
+            }
+        }
         Result(started, System.currentTimeMillis() - started, findings, sections, logs, f.report?.toString(1))
     }
 

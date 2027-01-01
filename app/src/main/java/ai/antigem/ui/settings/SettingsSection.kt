@@ -70,6 +70,12 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     PET_BEHAVIOR({ L.pets.settings.behaviour }, { L.pets.settings.behaviorHint }),
     PET_OUTSIDE({ L.pets.settings.outside }, { L.pets.settings.showOutsideSub }),
     PET_POWER({ L.pets.settings.power }, { L.pets.settings.powerSub }),
+    PET_JARVIS({ L.pets.sections.jarvis }, { L.pets.sections.jarvisSub }),
+    PET_VOICE_CALL({ L.pets.sections.voiceCall }, { L.pets.sections.voiceCallSub }),
+    PET_AI_AUDIT({ L.pets.sections.aiAudit }, { L.pets.sections.aiAuditSub }),
+    PET_SCREEN_CONTROL({ L.pets.sections.screenControl }, { L.pets.sections.screenControlSub }),
+    PET_MEMORY_CHECKIN({ L.pets.sections.memoryCheckIn }, { L.pets.sections.memoryCheckInSub }),
+    PET_CONNECTIONS({ L.pets.sections.connections }, { L.pets.sections.connectionsSub }),
     /** One pet's page (which one: pet or pack ID). */
     PET_EDIT({ L.pets.settings.editTitle }, { L.pets.settings.editSubtitle }),
     /** Settings → Pets → Pet Store: pets published on GitHub. */
@@ -217,6 +223,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     }),
     /** Unlocked by tapping the version in About 7 times (ai.antigem.data.debug.DeveloperOptions). */
     DEVELOPER({ L.settings.developer.title }, { L.settings.developer.subtitle }),
+    REET_MONITOR({ L.monitor.title }, { L.monitor.subtitle }),
     DEV_LOGS({ L.settings.developer.logsTitle }, { L.settings.developer.logsSubtitle }),
     DEV_RUNTIME({ L.settings.developer.runtimeTitle }, { L.settings.developer.runtimeSubtitle }),
     TROUBLESHOOT({ L.settings.dialog.troubleshoot }, { L.settings.dialog.troubleshootSubtitle }),
@@ -309,7 +316,8 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         CHANGELOG -> ABOUT_HELP
         LANGUAGE_TEXTS -> LANGUAGE
         PET_EDIT -> MY_PETS
-        MY_PETS, PET_STORE, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, JARVIS -> PETS
+        MY_PETS, PET_STORE, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER,
+        PET_JARVIS, PET_VOICE_CALL, PET_AI_AUDIT, PET_SCREEN_CONTROL, PET_MEMORY_CHECKIN, PET_CONNECTIONS, JARVIS -> PETS
         DIAGNOSTICS, DEV_LOGS, DEV_RUNTIME -> DEVELOPER
         else -> if (jarvisPage != null) JARVIS else MAIN
     }
