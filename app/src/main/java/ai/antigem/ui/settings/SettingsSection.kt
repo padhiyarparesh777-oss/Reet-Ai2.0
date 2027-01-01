@@ -217,6 +217,11 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     ALIGHT_MOTION_STYLE({ L.settings.alightMotion.pageStyle }, { L.settings.alightMotion.pageStyleHint }),
     ALIGHT_MOTION_EFFECTS({ L.settings.alightMotion.pageEffects }, { L.settings.alightMotion.pageEffectsHint }),
     ALIGHT_MOTION_MEDIA_TEXT({ L.settings.alightMotion.pageMediaText }, { L.settings.alightMotion.pageMediaTextHint }),
+    GUARDIAN_HUB({ L.settings.dialog.guardianHabits }, { L.settings.dialog.guardianHabitsHint }),
+    SMART_LIFE_HUB({ L.settings.dialog.smartLifeHub }, { L.settings.dialog.smartLifeHubHint }),
+    CREATOR_STUDIO({ L.settings.dialog.creatorStudio }, { L.settings.dialog.creatorStudioHint }),
+    COMPANION_TOOLS({ L.settings.dialog.companionTools }, { L.settings.dialog.companionToolsHint }),
+    SYSTEM_HUB({ L.settings.dialog.systemHub }, { L.settings.dialog.systemHubHint }),
     NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
     REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
@@ -294,6 +299,7 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         ADB_CONNECT, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, REA, ANDROID_DEV -> DEVICE_TOOLS
         ALIGHT_MOTION -> MAIN
         ALIGHT_MOTION_EXPORT, ALIGHT_MOTION_STYLE, ALIGHT_MOTION_EFFECTS, ALIGHT_MOTION_MEDIA_TEXT -> ALIGHT_MOTION
+        GUARDIAN_HUB, SMART_LIFE_HUB, CREATOR_STUDIO, COMPANION_TOOLS, SYSTEM_HUB -> MAIN
         WEBVIEW_EXTENSIONS, SLASH_COMMANDS, AGENT_TOOLS -> EXTENSIONS
         PLUGIN_REPOSITORIES -> WEBVIEW_EXTENSIONS
         PLUGIN_AUTHORS -> PLUGIN_REPOSITORIES

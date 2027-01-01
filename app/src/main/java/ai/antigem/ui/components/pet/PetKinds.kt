@@ -29,10 +29,18 @@ data class PetSettings(
     val outside: Boolean = true,
     val outsideWhen: Int = OUTSIDE_ALWAYS,
     val outsideDoubleTap: Int = TAP_FLOAT,
-    /** Long-press on the pet directly toggles Jarvis Autopilot ON/OFF across all chats. */
-    val longPressAutopilot: Boolean = true,
-    /** Long-press opens the full Reet2.0 app (off = shows the classic pet menu). */
-    val longPressOpenApp: Boolean = true,
+    /** Long-press on the pet directly toggles Jarvis Autopilot ON/OFF across all chats (legacy; overridden by [longPressGesture]). */
+    val longPressAutopilot: Boolean = false,
+    /** Long-press opens the full Reet2.0 app (legacy; overridden by [longPressGesture]). */
+    val longPressOpenApp: Boolean = false,
+    /** Configurable gesture action for single-tap (default: Antigravity Live Voice Call). */
+    val singleTapGesture: Int = GESTURE_LIVE_CALL,
+    /** Configurable gesture action for double-tap (default: Floating Mini Chat). */
+    val doubleTapGesture: Int = GESTURE_FLOAT_CHAT,
+    /** Configurable gesture action for triple-tap (default: Open Full App). */
+    val tripleTapGesture: Int = GESTURE_OPEN_APP,
+    /** Configurable gesture action for long-press (default: Show All Pet Options Menu). */
+    val longPressGesture: Int = GESTURE_MENU,
     /** Cute spoken replies from the pet (uses secondary/free TTS engine; Antigravity live call stays untouched). */
     val voiceEnabled: Boolean = true,
     /** Voice pitch (0.8..1.8; default 1.32 gives a cute playful voice). */
@@ -170,6 +178,10 @@ data class PetSettings(
         put("outsideTap", outsideDoubleTap)
         put("longAutopilot", longPressAutopilot)
         put("longOpenApp", longPressOpenApp)
+        put("singleTapG", singleTapGesture)
+        put("doubleTapG", doubleTapGesture)
+        put("tripleTapG", tripleTapGesture)
+        put("longPressG", longPressGesture)
         put("voiceOn", voiceEnabled)
         put("voicePitch", voicePitch.toDouble())
         put("voiceRate", voiceRate.toDouble())
@@ -243,6 +255,56 @@ data class PetSettings(
         const val TAP_ACTION_OPEN_CHAT = 4
         const val TAP_ACTION_JARVIS = 5
 
+        /** Unified gesture actions for single-tap, double-tap, triple-tap, and long-press. */
+        const val GESTURE_MENU = 0
+        const val GESTURE_LIVE_CALL = 1
+        const val GESTURE_END_CALL = 2
+        const val GESTURE_VOICE_CHAT = 3
+        const val GESTURE_TYPE_CHAT = 4
+        const val GESTURE_OPEN_APP = 5
+        const val GESTURE_OPEN_CHAT = 6
+        const val GESTURE_FLOAT_CHAT = 7
+        const val GESTURE_JARVIS = 8
+        const val GESTURE_AUTOPILOT = 9
+        const val GESTURE_SCREEN_SHARE = 10
+        const val GESTURE_SCAN_QR = 11
+        const val GESTURE_REACT = 12
+
+        val GESTURE_CHOICES: List<Pair<Int, String>> = listOf(
+            GESTURE_MENU to "Show All Options Menu",
+            GESTURE_LIVE_CALL to "Antigravity Live Call",
+            GESTURE_VOICE_CHAT to "Pet Voice Chat (Mic + Hinglish)",
+            GESTURE_TYPE_CHAT to "Quick Type Chat (Ask Box)",
+            GESTURE_FLOAT_CHAT to "Floating Mini Chat Window",
+            GESTURE_OPEN_CHAT to "Open Active AI Chat",
+            GESTURE_OPEN_APP to "Open Full App",
+            GESTURE_JARVIS to "Jarvis Voice Assistant",
+            GESTURE_AUTOPILOT to "Toggle Jarvis Autopilot",
+            GESTURE_SCREEN_SHARE to "Toggle Live Screen Share",
+            GESTURE_SCAN_QR to "Scan QR / Barcode",
+            GESTURE_END_CALL to "End Active Call (or Menu)",
+            GESTURE_REACT to "Cute Reaction / Spin Only"
+        )
+
+        fun gestureLabel(action: Int): String =
+            GESTURE_CHOICES.firstOrNull { it.first == action }?.second ?: "Show All Options Menu"
+
+        fun fromLegacyTapAction(tapAction: Int): Int = when (tapAction) {
+            TAP_ACTION_LIVE_CALL -> GESTURE_LIVE_CALL
+            TAP_ACTION_VOICE_CHAT -> GESTURE_VOICE_CHAT
+            TAP_ACTION_TYPE_CHAT -> GESTURE_TYPE_CHAT
+            TAP_ACTION_OPEN_CHAT -> GESTURE_OPEN_CHAT
+            TAP_ACTION_JARVIS -> GESTURE_JARVIS
+            else -> GESTURE_REACT
+        }
+
+        fun fromLegacyDoubleTap(outsideDoubleTap: Int): Int = when (outsideDoubleTap) {
+            TAP_FLOAT -> GESTURE_FLOAT_CHAT
+            TAP_APP -> GESTURE_OPEN_CHAT
+            TAP_JARVIS -> GESTURE_JARVIS
+            else -> GESTURE_REACT
+        }
+
         fun fromJson(json: String?): PetSettings {
             if (json.isNullOrBlank()) return PetSettings()
             return runCatching {
@@ -305,9 +367,19 @@ data class PetSettings(
                     outsideWhen = o.optInt("outsideWhen", OUTSIDE_ALWAYS).coerceIn(OUTSIDE_ALWAYS, OUTSIDE_WORKING),
                     // Default double-tap opens the mini floating window.
                     outsideDoubleTap = (o.opt("outsideTap") as? Int)
-                        ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_FLOAT,
-                    longPressAutopilot = o.optBoolean("longAutopilot", true),
-                    longPressOpenApp = o.optBoolean("longOpenApp", true),
+                        ?.takeIf { it in TAP_NOTHING..TAP_JARVIS } ?: TAP_NOTHING,
+                    longPressAutopilot = o.optBoolean("longAutopilot", false),
+                    longPressOpenApp = o.optBoolean("longOpenApp", false),
+                    singleTapGesture = (o.opt("singleTapG") as? Int)
+                        ?.takeIf { it in GESTURE_MENU..GESTURE_REACT }
+                        ?: if (o.has("tapAction")) fromLegacyTapAction(o.optInt("tapAction", TAP_ACTION_LIVE_CALL)) else GESTURE_LIVE_CALL,
+                    doubleTapGesture = (o.opt("doubleTapG") as? Int)
+                        ?.takeIf { it in GESTURE_MENU..GESTURE_REACT }
+                        ?: if (o.has("outsideTap")) fromLegacyDoubleTap((o.opt("outsideTap") as? Int) ?: TAP_FLOAT) else GESTURE_FLOAT_CHAT,
+                    tripleTapGesture = (o.opt("tripleTapG") as? Int)
+                        ?.takeIf { it in GESTURE_MENU..GESTURE_REACT } ?: GESTURE_OPEN_APP,
+                    longPressGesture = (o.opt("longPressG") as? Int)
+                        ?.takeIf { it in GESTURE_MENU..GESTURE_REACT } ?: GESTURE_MENU,
                     voiceEnabled = o.optBoolean("voiceOn", true),
                     voicePitch = o.optDouble("voicePitch", 1.32).toFloat().coerceIn(0.8f, 1.8f),
                     voiceRate = o.optDouble("voiceRate", 1.08).toFloat().coerceIn(0.7f, 1.6f),

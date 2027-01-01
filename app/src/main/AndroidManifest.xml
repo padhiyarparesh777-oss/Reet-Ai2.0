@@ -848,6 +848,87 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
             </intent-filter>
         </receiver>
+
+        <!-- Step 6: Reet 24/7 Guardian service & receivers -->
+        <service
+            android:name="ai.antigem.data.guardian.ReetGuardianService"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="User-enabled 24/7 phone guardian, habit monitor, and device trigger automation" />
+        </service>
+        <receiver
+            android:name="ai.antigem.data.guardian.GuardianBootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+        <receiver
+            android:name="ai.antigem.data.guardian.GuardianTileBridgeReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="ai.antigem.action.REET_GUARDIAN_TOGGLE" />
+                <action android:name="ai.antigem.action.REET_GUARDIAN_STATE" />
+            </intent-filter>
+        </receiver>
+
+        <!-- Step 6: Reet Quick Settings tiles -->
+        <service
+            android:name="ai.antigem.data.system.ReetCallTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_voice_call"
+            android:label="Call Reet"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="ai.antigem.data.system.ReetAskTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_jarvis_mic"
+            android:label="Quick Ask"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="ai.antigem.data.system.ReetAutopilotTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_home_task"
+            android:label="Autopilot"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+        <service
+            android:name="ai.antigem.data.system.ReetGuardianTileService"
+            android:exported="true"
+            android:icon="@drawable/ic_home_check"
+            android:label="24/7 Guardian"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <!-- Step 6: Reet Hub home-screen widget (4x2, resizable) -->
+        <receiver
+            android:name="ai.antigem.data.system.ReetHomeWidgetProvider"
+            android:exported="true"
+            android:label="Reet Hub">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_reet_hub_info" />
+        </receiver>
     </application>
 
 </manifest>

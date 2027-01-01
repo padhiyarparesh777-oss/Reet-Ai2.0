@@ -84,6 +84,11 @@ internal object SettingsSearchData {
                 SettingsSection.CHAT_JUMP -> "jump to bottom button"
                 SettingsSection.STEM_BUNDLE -> "download remove cache libraries"
                 SettingsSection.GITLAB -> "glab gitlab git clone repo self hosted"
+                SettingsSection.GUARDIAN_HUB -> "guardian habits app lock battery triggers 24/7"
+                SettingsSection.SMART_LIFE_HUB -> "smart life routines inbox notifications meeting summary second brain wiki"
+                SettingsSection.CREATOR_STUDIO -> "creator studio beat sync bpm batch reel preset caption studio alight motion"
+                SettingsSection.COMPANION_TOOLS -> "voice macros clipboard smart helper briefing command palette"
+                SettingsSection.SYSTEM_HUB -> "backup restore encrypted widget quick settings tile analytics"
                 else -> ""
             }
             val jarvis = if (s == SettingsSection.LANGUAGE) "app_language" else null

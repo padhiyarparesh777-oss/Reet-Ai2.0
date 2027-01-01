@@ -132,7 +132,7 @@ Key tools:
 - jarvis_ide_list_projects: {} | jarvis_ide_open_project: {"project":string} | jarvis_ide_open_file: {"file":string} | jarvis_ide_search_code: {"query":string}
 - theme_list: {} | theme_set_mode: {"mode":system|light|dark} | theme_apply: {"id"?:string, "monet"?:bool, "palette"?:string, "accent"?:string, "pure_black"?:bool}
 - notes_list: {} | notes_get: {"id"?:string, "latest"?:bool} | notes_create: {"title":string, "text"?:string, "items"?:[string]}
-- pet_get_settings: {} | pet_set_setting: {"key":string, "value":string} (voiceEnabled, voicePitch, voiceRate, voiceEngine, petAiBackend, autoAnnounceDone, autoAuditOnFinish, aiDeepAudit, autoSwitchAccountOnQuota, autoSwitchThresholdPct, liveScreenWatch, autoShareOnCall, checkInHours, checkInQuietHours, dailyLearnEnabled, tittuProfile, tapAction, longPressAutopilot, longPressOpenApp, outside, wander, size, opacity, directAppControl)
+- pet_get_settings: {} | pet_set_setting: {"key":string, "value":string} (voiceEnabled, voicePitch, voiceRate, voiceEngine, petAiBackend, autoAnnounceDone, autoAuditOnFinish, aiDeepAudit, autoSwitchAccountOnQuota, autoSwitchThresholdPct, liveScreenWatch, autoShareOnCall, checkInHours, checkInQuietHours, dailyLearnEnabled, tittuProfile, singleTapGesture, doubleTapGesture, tripleTapGesture, longPressGesture, tapAction, longPressAutopilot, longPressOpenApp, outside, wander, size, opacity, directAppControl)
 
 Rules:
 - When Tittu asks about a chat error/log/problem, ALWAYS call app_read_last_chat_logs or jarvis_read_chat(include_tools=true) first before answering.
@@ -491,6 +491,10 @@ Rules:
             .put("dailyLearnEnabled", s.dailyLearnEnabled)
             .put("longPressAutopilot", s.longPressAutopilot)
             .put("longPressOpenApp", s.longPressOpenApp)
+            .put("singleTapGesture", s.singleTapGesture)
+            .put("doubleTapGesture", s.doubleTapGesture)
+            .put("tripleTapGesture", s.tripleTapGesture)
+            .put("longPressGesture", s.longPressGesture)
             .put("outside", s.outside)
             .put("wander", s.wander)
             .put("speech", s.speech)
@@ -533,8 +537,12 @@ Rules:
                 "checkInHours" -> value.toIntOrNull()?.let { v -> val c = v.coerceIn(0, 24); rescheduleCheckIn = c; s.copy(checkInHours = c) } ?: run { err = "Use 0-24"; s }
                 "checkInQuietHours" -> boolVal?.let { s.copy(checkInQuietHours = it) } ?: run { err = "Use true/false"; s }
                 "dailyLearnEnabled" -> boolVal?.let { rescheduleDailyLearn = it; s.copy(dailyLearnEnabled = it) } ?: run { err = "Use true/false"; s }
-                "longPressAutopilot" -> boolVal?.let { s.copy(longPressAutopilot = it) } ?: run { err = "Use true/false"; s }
-                "longPressOpenApp" -> boolVal?.let { s.copy(longPressOpenApp = it) } ?: run { err = "Use true/false"; s }
+                "longPressAutopilot" -> boolVal?.let { s.copy(longPressAutopilot = it, longPressGesture = if (it) PetSettings.GESTURE_AUTOPILOT else PetSettings.GESTURE_MENU) } ?: run { err = "Use true/false"; s }
+                "longPressOpenApp" -> boolVal?.let { s.copy(longPressOpenApp = it, longPressGesture = if (it) PetSettings.GESTURE_OPEN_APP else PetSettings.GESTURE_MENU) } ?: run { err = "Use true/false"; s }
+                "singleTapGesture" -> value.toIntOrNull()?.let { s.copy(singleTapGesture = it.coerceIn(PetSettings.GESTURE_MENU, PetSettings.GESTURE_REACT)) } ?: run { err = "Use 0-12"; s }
+                "doubleTapGesture" -> value.toIntOrNull()?.let { s.copy(doubleTapGesture = it.coerceIn(PetSettings.GESTURE_MENU, PetSettings.GESTURE_REACT)) } ?: run { err = "Use 0-12"; s }
+                "tripleTapGesture" -> value.toIntOrNull()?.let { s.copy(tripleTapGesture = it.coerceIn(PetSettings.GESTURE_MENU, PetSettings.GESTURE_REACT)) } ?: run { err = "Use 0-12"; s }
+                "longPressGesture" -> value.toIntOrNull()?.let { s.copy(longPressGesture = it.coerceIn(PetSettings.GESTURE_MENU, PetSettings.GESTURE_REACT)) } ?: run { err = "Use 0-12"; s }
                 "outside" -> boolVal?.let { s.copy(outside = it) } ?: run { err = "Use true/false"; s }
                 "wander" -> boolVal?.let { s.copy(wander = it) } ?: run { err = "Use true/false"; s }
                 "speech" -> boolVal?.let { s.copy(speech = it) } ?: run { err = "Use true/false"; s }

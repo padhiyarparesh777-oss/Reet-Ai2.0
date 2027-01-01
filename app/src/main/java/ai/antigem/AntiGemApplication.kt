@@ -110,6 +110,8 @@ class AntiGemApplication : Application(), coil.ImageLoaderFactory, androidx.work
         if (ai.antigem.crash.CrashHandler.isCrashProcess(this)) return
         // Initialize the persistent Reet AI Monitor Agent independently of ChatViewModel.
         ai.antigem.data.monitor.ReetMonitorController.init(this)
+        // Initialize Phone Guardian & Habit Monitor hub safely so startup never crashes.
+        runCatching { ai.antigem.data.guardian.GuardianHub.ensureInit(this) }
         // loads the saved server addresses, Remote mode and the SSH key into memory before anything connects
         ai.antigem.data.agent.agy.AgyProvider.init(this, ai.antigem.data.preferences.AuthPreferences(this))
         // Load the shared Compose state for Developer options before any screen takes a snapshot.

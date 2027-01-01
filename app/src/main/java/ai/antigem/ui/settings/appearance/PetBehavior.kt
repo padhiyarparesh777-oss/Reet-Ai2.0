@@ -253,7 +253,7 @@ internal fun PetOutside(s: PetSettings, enabled: Boolean, update: PetUpdate) {
                     SettingsChoice(L.pets.settings.outsideDoubleTap, s.outsideDoubleTap,
                         listOf(PetSettings.TAP_NOTHING to L.pets.settings.tapNothing, PetSettings.TAP_FLOAT to L.pets.settings.tapFloat,
                             PetSettings.TAP_APP to L.pets.settings.tapApp, PetSettings.TAP_JARVIS to L.pets.settings.tapJarvis)) { v ->
-                        update { it.copy(outsideDoubleTap = v) }
+                        update { it.copy(outsideDoubleTap = v, doubleTapGesture = PetSettings.fromLegacyDoubleTap(v)) }
                     }
                 }
                 Text(when (s.outsideDoubleTap) {
@@ -1638,10 +1638,10 @@ internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
     SettingsCardRow {
         SettingsGroupLabel("Unified Pet Live Call Controls")
         SettingsSwitch(
-            "Pet Live Call Gestures (1=Call · 2=End · 3=App)",
+            "In-Call Quick Controls (1=Mute · 2=End)",
             s.liveCallPetControls,
             { v -> update { it.copy(liveCallPetControls = v) } },
-            hint = "Top floating call window is hidden. 1 tap: Call ON (or Mute in call) · 2 taps: Drop call · 3 taps: Open app · Long-press in call: Speaker, Mic, Captions & End."
+            hint = "While an Antigravity Live Call is active: 1 tap = Mute/Unmute · 2 taps = End call · Long-press still follows your Long-Press Action (default: full menu with Speaker, Mic, Captions, End + all options)."
         )
         SettingsRule()
         SettingsSwitch(
@@ -1658,45 +1658,49 @@ internal fun PetLiveCallCard(s: PetSettings, update: PetUpdate) {
             hint = "Shows live call transcript in the Pet's speech bubble"
         )
         SettingsRule()
-        SettingsGroupLabel("Live Call & Tap Action")
-        SettingsChoice(
-            "Single-Tap Action",
-            s.tapAction,
-            listOf(
-                PetSettings.TAP_ACTION_LIVE_CALL to "Live Voice Call (Antigravity)",
-                PetSettings.TAP_ACTION_VOICE_CHAT to "Pet Voice Chat (Mic + Hinglish)",
-                PetSettings.TAP_ACTION_TYPE_CHAT to "Quick Type Chat (Floating Box)",
-                PetSettings.TAP_ACTION_OPEN_CHAT to "Open Active AI Chat",
-                PetSettings.TAP_ACTION_JARVIS to "Jarvis Voice Assistant",
-                PetSettings.TAP_ACTION_REACT to "Cute Reaction Only"
-            )
-        ) { v -> update { it.copy(tapAction = v) } }
+        SettingsGroupLabel("Pet Tap & Press Gestures")
         Text(
-            when (s.tapAction) {
-                PetSettings.TAP_ACTION_LIVE_CALL -> "1 tap on the pet (inside or outside app) starts the real Antigravity Live Call right away!"
-                PetSettings.TAP_ACTION_VOICE_CHAT -> "1 tap starts mic listening and replies in the pet's speech bubble with natural voice + screen control."
-                PetSettings.TAP_ACTION_TYPE_CHAT -> "1 tap opens a compact floating Ask box so you can type from any app."
-                PetSettings.TAP_ACTION_OPEN_CHAT -> "1 tap opens the active AI chat."
-                PetSettings.TAP_ACTION_JARVIS -> "1 tap wakes Jarvis voice assistant."
-                else -> "Classic tap reaction (long-press menu still has Call, Ask & Voice)."
-            },
-            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),
+            "Assign a different action to Single Tap, Double Tap, Triple Tap, and Long Press (works inside the app & floating outside).",
+            Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        SettingsChoice(
+            "Single-Tap Action",
+            s.singleTapGesture,
+            PetSettings.GESTURE_CHOICES
+        ) { v -> update { it.copy(singleTapGesture = v) } }
         SettingsRule()
-        SettingsSwitch(
-            "Long-press toggles Jarvis Autopilot",
-            s.longPressAutopilot,
-            { v -> update { it.copy(longPressAutopilot = v) } },
-            hint = "ON: Long-press the pet to turn Jarvis Autopilot ON or OFF across all chats (OFF falls back to the option below)"
-        )
+        SettingsChoice(
+            "Double-Tap Action",
+            s.doubleTapGesture,
+            PetSettings.GESTURE_CHOICES
+        ) { v -> update { it.copy(doubleTapGesture = v) } }
         SettingsRule()
-        SettingsSwitch(
-            "Long-press opens Reet2.0 app",
-            s.longPressOpenApp,
-            { v -> update { it.copy(longPressOpenApp = v) } },
-            hint = "Used when Autopilot long-press is OFF. OFF opens the Pet menu (which also has the Autopilot toggle)."
+        SettingsChoice(
+            "Triple-Tap Action",
+            s.tripleTapGesture,
+            PetSettings.GESTURE_CHOICES
+        ) { v -> update { it.copy(tripleTapGesture = v) } }
+        SettingsRule()
+        SettingsChoice(
+            "Long-Press Action",
+            s.longPressGesture,
+            PetSettings.GESTURE_CHOICES
+        ) { v ->
+            update {
+                it.copy(
+                    longPressGesture = v,
+                    longPressAutopilot = v == PetSettings.GESTURE_AUTOPILOT,
+                    longPressOpenApp = v == PetSettings.GESTURE_OPEN_APP
+                )
+            }
+        }
+        Text(
+            "Tip: Keep Long-Press on \"Show All Options Menu\" to access Call, Voice, Ask, Chat, Float, Live Screen, Jarvis, Audit, Autopilot, Scan QR, Flow, Meet, Dance, Special, Treat, Nap, Settings & Hide in one press.",
+            Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp, top = 4.dp),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         SettingsRule()
         Text(

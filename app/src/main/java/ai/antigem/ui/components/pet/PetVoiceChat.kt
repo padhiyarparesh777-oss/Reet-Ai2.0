@@ -510,44 +510,187 @@ object PetVoiceChat {
         return if (AgyVoiceCall.selectAudioOutput(next)) callAudioChip(next) else null
     }
 
-    /** Shared tap handler for Pet Live Call controls: 1 tap = Call ON (or Mute during call), 2 taps = Drop call. */
+    /** Unified gesture runner for single-tap, double-tap, triple-tap, and long-press. */
+    fun runGestureAction(
+        action: Int,
+        context: Context,
+        settings: PetSettings,
+        onSay: (String) -> Unit,
+        onMenu: () -> Unit,
+        onReact: () -> Unit,
+        onOpenApp: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onFloatChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
+    ) {
+        when (action) {
+            PetSettings.GESTURE_MENU -> onMenu()
+            PetSettings.GESTURE_LIVE_CALL -> {
+                val st = AgyVoiceCall.state.value
+                if (st.active) {
+                    if (st.phase == AgyVoiceCall.Phase.LIVE) {
+                        AgyVoiceCall.toggleMute()
+                        onSay(if (!st.muted) "Mic muted" else "Mic ON")
+                    } else {
+                        onSay(if (st.phase == AgyVoiceCall.Phase.FAILED) "Double-tap to close" else "Calling…")
+                    }
+                } else {
+                    onSay("Calling…")
+                    startLiveCall(context, onOpenSettings)
+                }
+            }
+            PetSettings.GESTURE_END_CALL -> {
+                if (AgyVoiceCall.state.value.active) {
+                    AgyVoiceCall.end()
+                    onSay("Call ended")
+                } else {
+                    onMenu()
+                }
+            }
+            PetSettings.GESTURE_VOICE_CHAT -> toggleListen(settings, onOpenSettings)
+            PetSettings.GESTURE_TYPE_CHAT -> openTextInput()
+            PetSettings.GESTURE_OPEN_APP -> onOpenApp()
+            PetSettings.GESTURE_OPEN_CHAT -> (onOpenChat ?: onOpenApp).invoke()
+            PetSettings.GESTURE_FLOAT_CHAT -> (onFloatChat ?: onOpenApp).invoke()
+            PetSettings.GESTURE_JARVIS -> runCatching { JarvisLauncher.launch(context) }.onFailure { onReact() }
+            PetSettings.GESTURE_AUTOPILOT -> {
+                val (on, _) = PetAppControl.toggleAutopilotAll()
+                onSay(if (on) "⚡ Autopilot ON" else "Autopilot OFF")
+            }
+            PetSettings.GESTURE_SCREEN_SHARE -> {
+                if (PetLiveScreenShare.isSharing.value) {
+                    PetLiveScreenShare.stop()
+                    onSay("Live screen share off")
+                } else {
+                    val ok = PetLiveScreenShare.start(context, settings)
+                    onSay(if (ok) "Live screen share ON" else "Enable Accessibility first")
+                }
+            }
+            PetSettings.GESTURE_SCAN_QR -> {
+                val r = ScanResultStore.launch(context)
+                if (!r.optBoolean("ok")) onSay(r.optString("error", "Camera permission needed"))
+            }
+            else -> onReact()
+        }
+    }
+
+    /** Shared single-tap handler: mute during active call (when liveCallPetControls is ON), else runs [PetSettings.singleTapGesture]. */
     fun onSingleTap(
         context: Context,
         settings: PetSettings,
         onSay: (String) -> Unit,
         onNormalReact: () -> Unit,
+        onMenu: () -> Unit = onNormalReact,
+        onOpenApp: () -> Unit = onNormalReact,
         onOpenChat: (() -> Unit)? = null,
+        onFloatChat: (() -> Unit)? = null,
         onOpenSettings: (() -> Unit)? = null
     ) {
-        if (settings.liveCallPetControls) {
+        if (settings.liveCallPetControls && AgyVoiceCall.state.value.active) {
             val st = AgyVoiceCall.state.value
-            if (st.active) {
-                if (st.phase == AgyVoiceCall.Phase.LIVE) {
-                    AgyVoiceCall.toggleMute()
-                    onSay(if (!st.muted) "Mic muted" else "Mic ON")
-                } else {
-                    onSay(if (st.phase == AgyVoiceCall.Phase.FAILED) "Double-tap to close" else "Calling…")
-                }
+            if (st.phase == AgyVoiceCall.Phase.LIVE) {
+                AgyVoiceCall.toggleMute()
+                onSay(if (!st.muted) "Mic muted" else "Mic ON")
             } else {
-                onSay("Calling…")
-                startLiveCall(context, onOpenSettings)
+                onSay(if (st.phase == AgyVoiceCall.Phase.FAILED) "Double-tap to close" else "Calling…")
             }
             return
         }
-        performTapAction(context, settings, onNormalReact, onOpenChat, onOpenSettings)
+        runGestureAction(
+            action = settings.singleTapGesture,
+            context = context,
+            settings = settings,
+            onSay = onSay,
+            onMenu = onMenu,
+            onReact = onNormalReact,
+            onOpenApp = onOpenApp,
+            onOpenChat = onOpenChat,
+            onFloatChat = onFloatChat,
+            onOpenSettings = onOpenSettings
+        )
     }
 
+    /** Shared double-tap handler: end active call (when liveCallPetControls is ON), else runs [PetSettings.doubleTapGesture]. */
     fun onDoubleTap(
+        context: Context,
         settings: PetSettings,
         onSay: (String) -> Unit,
-        onFallback: () -> Unit
+        onMenu: () -> Unit,
+        onReact: () -> Unit,
+        onOpenApp: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onFloatChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
     ) {
         if (settings.liveCallPetControls && AgyVoiceCall.state.value.active) {
             AgyVoiceCall.end()
             onSay("Call ended")
             return
         }
-        onFallback()
+        runGestureAction(
+            action = settings.doubleTapGesture,
+            context = context,
+            settings = settings,
+            onSay = onSay,
+            onMenu = onMenu,
+            onReact = onReact,
+            onOpenApp = onOpenApp,
+            onOpenChat = onOpenChat,
+            onFloatChat = onFloatChat,
+            onOpenSettings = onOpenSettings
+        )
+    }
+
+    /** Shared triple-tap handler: runs [PetSettings.tripleTapGesture]. */
+    fun onTripleTap(
+        context: Context,
+        settings: PetSettings,
+        onSay: (String) -> Unit,
+        onMenu: () -> Unit,
+        onReact: () -> Unit,
+        onOpenApp: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onFloatChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
+    ) {
+        runGestureAction(
+            action = settings.tripleTapGesture,
+            context = context,
+            settings = settings,
+            onSay = onSay,
+            onMenu = onMenu,
+            onReact = onReact,
+            onOpenApp = onOpenApp,
+            onOpenChat = onOpenChat,
+            onFloatChat = onFloatChat,
+            onOpenSettings = onOpenSettings
+        )
+    }
+
+    /** Shared long-press handler: runs [PetSettings.longPressGesture] (default: show all Pet options menu). */
+    fun onLongPress(
+        context: Context,
+        settings: PetSettings,
+        onSay: (String) -> Unit,
+        onMenu: () -> Unit,
+        onReact: () -> Unit,
+        onOpenApp: () -> Unit,
+        onOpenChat: (() -> Unit)? = null,
+        onFloatChat: (() -> Unit)? = null,
+        onOpenSettings: (() -> Unit)? = null
+    ) {
+        runGestureAction(
+            action = settings.longPressGesture,
+            context = context,
+            settings = settings,
+            onSay = onSay,
+            onMenu = onMenu,
+            onReact = onReact,
+            onOpenApp = onOpenApp,
+            onOpenChat = onOpenChat,
+            onFloatChat = onFloatChat,
+            onOpenSettings = onOpenSettings
+        )
     }
 
     /** Turns on/off Reet's wake word ("Hey Reet") using the voice listener. */

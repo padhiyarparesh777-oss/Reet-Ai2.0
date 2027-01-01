@@ -33,7 +33,10 @@ import kotlinx.coroutines.withContext
  * Every page keeps the exact SettingsHome card style and search tags.
  */
 @Composable
-internal fun AlightMotionSectionScreen(section: SettingsSection) {
+internal fun AlightMotionSectionScreen(
+    section: SettingsSection,
+    onOpenCreatorStudio: (() -> Unit)? = null
+) {
     val context = LocalContext.current
     var config by remember { mutableStateOf(AlightMotionXmlStudio.loadConfig(context)) }
 
@@ -43,7 +46,7 @@ internal fun AlightMotionSectionScreen(section: SettingsSection) {
     }
 
     when (section) {
-        SettingsSection.ALIGHT_MOTION_EXPORT -> AlightMotionExportPage(config) { config = it }
+        SettingsSection.ALIGHT_MOTION_EXPORT -> AlightMotionExportPage(config, onOpenCreatorStudio) { config = it }
         SettingsSection.ALIGHT_MOTION_STYLE -> AlightMotionStylePage(config, ::update)
         SettingsSection.ALIGHT_MOTION_EFFECTS -> AlightMotionEffectsPage(config, ::update) {
             config = AlightMotionXmlStudio.resetDefaultEffects(context)
@@ -51,13 +54,14 @@ internal fun AlightMotionSectionScreen(section: SettingsSection) {
         SettingsSection.ALIGHT_MOTION_MEDIA_TEXT -> AlightMotionMediaTextPage(config, ::update) {
             config = AlightMotionXmlStudio.resetDefaultTexts(context)
         }
-        else -> AlightMotionExportPage(config) { config = it }
+        else -> AlightMotionExportPage(config, onOpenCreatorStudio) { config = it }
     }
 }
 
 @Composable
 private fun AlightMotionExportPage(
     config: AlightMotionXmlStudio.Config,
+    onOpenCreatorStudio: (() -> Unit)? = null,
     onConfigChanged: (AlightMotionXmlStudio.Config) -> Unit
 ) {
     val context = LocalContext.current
@@ -150,6 +154,22 @@ private fun AlightMotionExportPage(
                     ) {
                         TextButton(onClick = { runExport(2) }, enabled = !busy) {
                             Text(L.settings.alightMotion.saveDownloads)
+                        }
+                    }
+                }
+                if (onOpenCreatorStudio != null) {
+                    SearchableSetting(
+                        SettingsSection.ALIGHT_MOTION_EXPORT,
+                        L.settings.alightMotion.openCreatorStudio,
+                        keywords = "creator studio beat sync batch reel presets captions"
+                    ) {
+                        OutlinedButton(
+                            onClick = onOpenCreatorStudio,
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp)
+                        ) {
+                            Icon(Icons.Outlined.Movie, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L.settings.alightMotion.openCreatorStudio)
                         }
                     }
                 }

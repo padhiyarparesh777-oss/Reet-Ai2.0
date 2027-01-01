@@ -901,10 +901,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         openSettings()
                     },
                     onHide = s::hide,
-                    // with a chat shown above, its own Open chat / Float are there
-                    onOpenChat = if (noChat) ({ hopThenOpen(s, float = false) }) else null,
-                    onFloat = if (noChat) ({ hopThenOpen(s, float = true) }) else null,
+                    // Always show all internal pet options in the long-press menu
+                    onOpenChat = { hopThenOpen(s, float = false) },
+                    onFloat = { hopThenOpen(s, float = true) },
                     onTalk = { hopThenTalkToJarvis(s) },
+                    onVoiceChat = {
+                        s.menuOpen = false
+                        PetVoiceChat.toggleListen(ses.settings)
+                    },
                     onTypeChat = {
                         s.menuOpen = false
                         PetVoiceChat.openTextInput()
@@ -913,6 +917,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         s.menuOpen = false
                         app?.let { PetVoiceChat.startLiveCall(it) }
                     }),
+                    onAudit = {
+                        s.menuOpen = false
+                        app?.let { ctx ->
+                            PetChatAuditor.auditAll(ctx, chat.value, ses.settings)
+                        }
+                        s.say("Auditing chats…", 1.8f, force = true)
+                        follow(ses)
+                    },
                     callActive = callState.active,
                     callMuted = callState.muted,
                     callSpeakerEmoji = audioChip.first,
@@ -1012,7 +1024,6 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
     @SuppressLint("ViewConstructor")
     private class PetTouchFrame(context: Context, private val ses: Session) : FrameLayout(context) {
         private val sim = ses.sim
-        private val doubleTap = ses.settings.outsideDoubleTap
         private val slop = ViewConfiguration.get(context).scaledTouchSlop
         private val doubleTapSlop = ViewConfiguration.get(context).scaledDoubleTapSlop
         private val multiTapMs = ViewConfiguration.getDoubleTapTimeout().toLong().coerceAtLeast(280L)
@@ -1024,30 +1035,30 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         private var lastUpY = 0f
         private var dragging = false
         private var longFired = false
-        /** Counts consecutive taps (1 = Call ON / Mute, 2 = Drop call, 3 = Open app immediately). */
+        /** Counts consecutive taps (1 = singleTapGesture, 2 = doubleTapGesture, 3 = tripleTapGesture). */
         private var tapCount = 0
         private var tracker: VelocityTracker? = null
+        private val sayMsg: (String) -> Unit = { msg ->
+            sim.say(msg, 1.5f, force = true)
+            session?.let { follow(it) }
+        }
         private val longPress = Runnable {
             longFired = true
             tapCount = 0
-            val inCallControls = ses.settings.liveCallPetControls && ai.antigem.data.voice.AgyVoiceCall.state.value.active
-            when {
-                ses.settings.longPressAutopilot && !inCallControls -> {
-                    if (sim.tuning.haptics) {
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    }
-                    val (on, _) = PetAppControl.toggleAutopilotAll()
-                    sim.say(if (on) "⚡ Autopilot ON" else "Autopilot OFF", 2.0f, force = true)
-                    follow(ses)
-                }
-                ses.settings.longPressOpenApp && !inCallControls -> {
-                    if (sim.tuning.haptics) {
-                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
-                    }
-                    hopThenOpen(sim, float = false)
-                }
-                else -> sim.onLongPress(GLANCE_S)
+            if (sim.tuning.haptics) {
+                performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
             }
+            PetVoiceChat.onLongPress(
+                context = context,
+                settings = ses.settings,
+                onSay = sayMsg,
+                onMenu = { sim.onLongPress(GLANCE_S) },
+                onReact = { sim.onTap() },
+                onOpenApp = { hopThenOpen(sim, float = false) },
+                onOpenChat = { hopThenOpen(sim, float = false) },
+                onFloatChat = { hopThenOpen(sim, float = true) },
+                onOpenSettings = { openSettings() }
+            )
         }
         private val flushTaps = Runnable {
             val count = tapCount
@@ -1058,12 +1069,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     PetVoiceChat.onSingleTap(
                         context = context,
                         settings = ses.settings,
-                        onSay = { msg ->
-                            sim.say(msg, 1.5f, force = true)
-                            session?.let { follow(it) }
-                        },
+                        onSay = sayMsg,
                         onNormalReact = { sim.onTap() },
+                        onMenu = { sim.onLongPress(GLANCE_S) },
+                        onOpenApp = { hopThenOpen(sim, float = false) },
                         onOpenChat = { hopThenOpen(sim, float = false) },
+                        onFloatChat = { hopThenOpen(sim, float = true) },
                         onOpenSettings = { openSettings() }
                     )
                 }
@@ -1072,20 +1083,15 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                     }
                     PetVoiceChat.onDoubleTap(
+                        context = context,
                         settings = ses.settings,
-                        onSay = { msg ->
-                            sim.say(msg, 1.5f, force = true)
-                            session?.let { follow(it) }
-                        },
-                        onFallback = {
-                            if (ses.settings.liveCallPetControls) {
-                                sim.onDoubleTap()
-                            } else {
-                                val action = if (doubleTap == PetSettings.TAP_NOTHING) PetSettings.TAP_FLOAT else doubleTap
-                                if (action == PetSettings.TAP_JARVIS) hopThenTalkToJarvis(sim)
-                                else hopThenOpen(sim, float = action == PetSettings.TAP_FLOAT)
-                            }
-                        }
+                        onSay = sayMsg,
+                        onMenu = { sim.onLongPress(GLANCE_S) },
+                        onReact = { sim.onDoubleTap() },
+                        onOpenApp = { hopThenOpen(sim, float = false) },
+                        onOpenChat = { hopThenOpen(sim, float = false) },
+                        onFloatChat = { hopThenOpen(sim, float = true) },
+                        onOpenSettings = { openSettings() }
                     )
                 }
             }
@@ -1167,7 +1173,17 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                                 if (sim.tuning.haptics) {
                                     performHapticFeedback(if (Build.VERSION.SDK_INT >= 30) HapticFeedbackConstants.CONFIRM else HapticFeedbackConstants.VIRTUAL_KEY)
                                 }
-                                hopThenOpen(sim, float = false)
+                                PetVoiceChat.onTripleTap(
+                                    context = context,
+                                    settings = ses.settings,
+                                    onSay = sayMsg,
+                                    onMenu = { sim.onLongPress(GLANCE_S) },
+                                    onReact = { sim.onDoubleTap() },
+                                    onOpenApp = { hopThenOpen(sim, float = false) },
+                                    onOpenChat = { hopThenOpen(sim, float = false) },
+                                    onFloatChat = { hopThenOpen(sim, float = true) },
+                                    onOpenSettings = { openSettings() }
+                                )
                             } else {
                                 postDelayed(flushTaps, multiTapMs)
                             }

@@ -13,7 +13,12 @@ import ai.antigem.ui.settings.navigationGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.AutoAwesome
+import androidx.compose.material.icons.outlined.Backup
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.KeyboardCommandKey
 import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.Security
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -45,11 +50,16 @@ internal fun SettingsHome(access: SettingsAvailability, open: (SettingsSection) 
         row(CONNECTIONS, icons.Connections, blue),
         row(DEVICE_TOOLS, icons.Device, green),
         row(ALIGHT_MOTION, Icons.Outlined.Movie, orange),
+        row(CREATOR_STUDIO, Icons.Outlined.AutoAwesome, amber),
+        row(SMART_LIFE_HUB, Icons.Outlined.Bolt, blue),
+        row(COMPANION_TOOLS, Icons.Outlined.KeyboardCommandKey, violet),
         row(EXTENSIONS, icons.Extensions, orange)
     )
     val app = buildList {
         if (access.allows(ANALYTICS)) add(row(ANALYTICS, Icons.Outlined.Shield, blue))
         add(row(REET_MONITOR, icons.Pulse, orange))
+        add(row(GUARDIAN_HUB, Icons.Outlined.Security, green))
+        add(row(SYSTEM_HUB, Icons.Outlined.Backup, blue))
         add(row(DATA_RECOVERY, icons.Recovery, green))
         add(row(ABOUT_HELP, icons.Info, blue))
         if (access.allows(DEVELOPER)) add(row(DEVELOPER, icons.Developer, violet))

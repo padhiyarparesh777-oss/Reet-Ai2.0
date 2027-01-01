@@ -26,13 +26,21 @@ import ai.antigem.ui.settings.navigation.SettingsRoute
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Feature bindings for the window-owned Settings presentation. Only this boundary and its
@@ -80,6 +88,7 @@ internal fun ChatSettingsContent(
     }
     val jarvisChecks = remember { mutableStateMapOf<ai.antigem.domain.model.AgentKind, Boolean>() }
     var reaPresetVisit by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf<Long?>(null) }
+    var showCommandPalette by remember { mutableStateOf(false) }
     SettingsScreen(launch, access, {
         val servers = vm.mcpServers.homeValue()
         remember(servers) { servers.map { it.name } }
@@ -243,7 +252,24 @@ internal fun ChatSettingsContent(
                 ANDROID_AUTOMATION -> AndroidAutomationScreen(bg, border, adb) { SetupAgents(access, nav::open) }
                 ALIGHT_MOTION -> ai.antigem.ui.settings.home.SettingsDirectory(section, access, nav::open)
                 ALIGHT_MOTION_EXPORT, ALIGHT_MOTION_STYLE, ALIGHT_MOTION_EFFECTS, ALIGHT_MOTION_MEDIA_TEXT ->
-                    AlightMotionSectionScreen(section)
+                    AlightMotionSectionScreen(section, onOpenCreatorStudio = { nav.open(CREATOR_STUDIO) })
+                GUARDIAN_HUB -> ai.antigem.ui.guardian.ReetGuardianScreen()
+                SMART_LIFE_HUB -> ai.antigem.ui.smartlife.SmartLifeDashboardScreen(onBack = { nav.back() })
+                CREATOR_STUDIO -> ai.antigem.ui.creator.CreatorStudioScreen(onBack = { nav.back() })
+                COMPANION_TOOLS -> Column(Modifier.fillMaxSize()) {
+                    Row(
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        OutlinedButton(onClick = { showCommandPalette = true }) {
+                            Icon(Icons.Outlined.Search, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Command Palette")
+                        }
+                    }
+                    ai.antigem.ui.companion.CompanionToolsScreen(Modifier.weight(1f))
+                }
+                SYSTEM_HUB -> ai.antigem.ui.system.SystemHubScreen()
                 NETWORK_INTERCEPTOR -> NetcapSettingsScreen(bg, border)
                 REA -> ReaScreen(bg, border, onOpenTerminalSetup = { nav.open(TERMINAL) },
                     agentLinks = {
@@ -274,6 +300,99 @@ internal fun ChatSettingsContent(
                 DONATE -> ai.antigem.ui.donate.DonatePage()
             }
         }
+        ai.antigem.ui.companion.GlobalCommandPaletteDialog(
+            visible = showCommandPalette,
+            onDismiss = { showCommandPalette = false },
+            onRunAction = { item ->
+                showCommandPalette = false
+                when (item.category) {
+                    ai.antigem.ui.companion.CommandCategory.MACRO -> {
+                        val macro = ai.antigem.data.companion.VoiceMacro(
+                            id = item.id.removePrefix("macro:"),
+                            phrase = item.title,
+                            actionType = item.actionType ?: ai.antigem.data.companion.MacroActionType.SHOW_TOAST,
+                            actionValue = item.value
+                        )
+                        val result = runCatching {
+                            ai.antigem.data.companion.VoiceMacroStore.executeMacro(context, macro)
+                        }.getOrNull()
+                        android.widget.Toast.makeText(
+                            context,
+                            result?.message ?: "Macro run failed",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                    ai.antigem.ui.companion.CommandCategory.SCENE -> {
+                        val res = runCatching { ai.antigem.data.andee.brain.SceneStore.enter(context, item.value) }.getOrNull()
+                        val msg = if (res?.optBoolean("ok") == true) {
+                            "Scene '${res.optString("active_scene")}' active"
+                        } else res?.optString("error", "Scene failed") ?: "Scene failed"
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    ai.antigem.ui.companion.CommandCategory.NOTE -> {
+                        android.widget.Toast.makeText(
+                            context,
+                            listOf(item.title, item.subtitle).filter { it.isNotBlank() }.joinToString(" — "),
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                    ai.antigem.ui.companion.CommandCategory.WIKI -> {
+                        settingsScope.launch {
+                            val wiki = withContext(Dispatchers.IO) {
+                                runCatching { ai.antigem.data.andee.brain.LocalWikiStore.get(context, item.value) }.getOrNull()
+                            }
+                            val msg = wiki?.optString("title")?.takeIf { it.isNotBlank() } ?: item.title
+                            android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                    ai.antigem.ui.companion.CommandCategory.QUICK -> when (item.value) {
+                        "quick:briefing_morning" -> settingsScope.launch {
+                            val text = withContext(Dispatchers.IO) {
+                                runCatching { ai.antigem.data.companion.DailyBriefingBuilder.buildMorning(context) }.getOrNull()
+                            }
+                            android.widget.Toast.makeText(context, text?.take(140) ?: "Briefing unavailable", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        "quick:briefing_night" -> settingsScope.launch {
+                            val text = withContext(Dispatchers.IO) {
+                                runCatching { ai.antigem.data.companion.DailyBriefingBuilder.buildNight(context) }.getOrNull()
+                            }
+                            android.widget.Toast.makeText(context, text?.take(140) ?: "Briefing unavailable", android.widget.Toast.LENGTH_LONG).show()
+                        }
+                        "quick:companion_tools" -> nav.open(COMPANION_TOOLS)
+                        "quick:scan" -> {
+                            val ok = androidx.core.content.ContextCompat.checkSelfPermission(
+                                context, android.Manifest.permission.CAMERA
+                            ) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                            if (ok) {
+                                runCatching {
+                                    context.startActivity(
+                                        android.content.Intent(context, ai.antigem.data.andee.hardware.AndeeScanActivity::class.java)
+                                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    )
+                                }
+                            } else {
+                                android.widget.Toast.makeText(context, "Camera permission required", android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                        else -> nav.open(SMART_LIFE_HUB)
+                    }
+                    ai.antigem.ui.companion.CommandCategory.COMMAND,
+                    ai.antigem.ui.companion.CommandCategory.ALL -> {
+                        if (item.value == "scene_exit") {
+                            runCatching { ai.antigem.data.andee.brain.SceneStore.exit() }
+                            android.widget.Toast.makeText(context, "Active scene exited", android.widget.Toast.LENGTH_SHORT).show()
+                        } else {
+                            settingsScope.launch {
+                                val reply = runCatching {
+                                    ai.antigem.data.andee.AndeeHub.tryHandle(context, item.value)
+                                }.getOrNull()
+                                android.widget.Toast.makeText(context, reply ?: item.title, android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -311,7 +430,7 @@ private fun SettingsDestination(
             MESSAGE_QUEUE, STEM_RENDERING, STEM_BUNDLE, STEM_INSTRUCTIONS, CHAT_NAVIGATION, THEMES, TEXT_SIZE, GLASS_MOTION, CHAT_WALLPAPER, CUSTOM_FONTS, APPEARANCE, FLOATING_PILLS, TERMUX_SUPPORT, TERMUX_API, TERMINAL,
             TERMINAL_TEXT, TERMINAL_STARTUP, TERMINAL_SESSIONS, TERMINAL_KEYBOARD, TERMINAL_KEYS,
             TERMINAL_CONNECTION, TERMINAL_GESTURES, TERMINAL_LINUX, X11_DESKTOP,
-            LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_JARVIS, PET_VOICE_CALL, PET_AI_AUDIT, PET_SCREEN_CONTROL, PET_MEMORY_CHECKIN, PET_CONNECTIONS, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, ALIGHT_MOTION, ALIGHT_MOTION_EXPORT, ALIGHT_MOTION_STYLE, ALIGHT_MOTION_EFFECTS, ALIGHT_MOTION_MEDIA_TEXT, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
+            LANGUAGE, LANGUAGE_TEXTS, PETS, MY_PETS, PET_ADD, PET_BEHAVIOR, PET_OUTSIDE, PET_POWER, PET_JARVIS, PET_VOICE_CALL, PET_AI_AUDIT, PET_SCREEN_CONTROL, PET_MEMORY_CHECKIN, PET_CONNECTIONS, PET_EDIT, PET_STORE, REA, REA_GROUPS, ANDROID_DEV, ANDROID_AUTOMATION, ALIGHT_MOTION, ALIGHT_MOTION_EXPORT, ALIGHT_MOTION_STYLE, ALIGHT_MOTION_EFFECTS, ALIGHT_MOTION_MEDIA_TEXT, GUARDIAN_HUB, SMART_LIFE_HUB, CREATOR_STUDIO, COMPANION_TOOLS, SYSTEM_HUB, NETWORK_INTERCEPTOR, ADB_CONNECT, SERVERS, OPENCODE_PAGE,
             JARVIS, JARVIS_AGENT, JARVIS_PERSONALITY, JARVIS_SETUP,
             JARVIS_WAKE, JARVIS_LISTEN, JARVIS_VOICE, JARVIS_TASKS,
             JARVIS_APPROVALS, JARVIS_SCREEN, JARVIS_CHAT, JARVIS_SEND,
