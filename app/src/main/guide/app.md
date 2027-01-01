@@ -79,6 +79,10 @@ Use the zoom slider to adjust the crop. TalkBack calls it **Picture zoom**. Focu
 
 Open Settings → Appearance → Pets → Customize. Under **Try action**, tap any button to preview a reaction. Tap it again to replay it, or tap another button to switch reactions. For imported pets, **What it does while agents work** also lets you preview each animation state.
 
+## Alight Motion XML Studio
+
+Open **Settings → Device tools → Alight Motion XML Studio** on Android to build **9:16 (1080×1920, 30 fps)** Alight Motion project XMLs with color grading filters, stackable visual effects and transitions. Choose a **Transition & effect preset**, **Color grading filter**, **Duration**, and any **Extra effects** you want layered onto each scene. Pick up to 4 photos (or keep auto selection), edit the **Top heading**, **Sub heading** and **Scene captions**, then tap **Generate & open in Alight Motion** to send the XML straight into Alight Motion via `FileProvider`. You can also use **Share XML** or **Save to Downloads**.
+
 ## Pet live screen share and control
 
 Open Settings → Appearance → Pets and find **Live Screen Share & Control**. Enable **Accessibility Service** if prompted, then tap **Start Live Share** to capture continuous screen snapshots and live UI context for the pet (or tap **Snapshot** for a single frame). Turn on **Auto-Start on Live Call** to start sharing automatically during live voice calls and stop when the call ends. Adjust **Capture Interval** and **Frame Size**, toggle **Live** / **Stop** from the floating pet menu, or say **start screen share** / **stop screen share**. Capture pauses automatically while Private Space is open.

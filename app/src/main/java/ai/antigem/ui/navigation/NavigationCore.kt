@@ -34,6 +34,7 @@ internal object RouteCodec {
         "SHIZUKU",
         "TERMUX",
         "ANDROID_AUTOMATION",
+        "ALIGHT_MOTION",
         "FLOATING_BUBBLE",
         "HOME_SCREEN",
         "REA_GROUPS",
