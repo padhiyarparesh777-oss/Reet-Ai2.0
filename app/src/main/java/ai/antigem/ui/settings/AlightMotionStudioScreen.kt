@@ -29,45 +29,43 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Settings → Device tools → Alight Motion XML Studio.
- * Always produces 9:16 (1080×1920, 30 fps) XMLs with verified filters, effects and transitions,
- * and shares them straight into Alight Motion via FileProvider.
+ * Settings → Alight Motion subpages.
+ * Every page keeps the exact SettingsHome card style and search tags.
  */
 @Composable
-internal fun AlightMotionStudioScreen() {
+internal fun AlightMotionSectionScreen(section: SettingsSection) {
     val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var config by remember { mutableStateOf(AlightMotionXmlStudio.loadConfig(context)) }
-    val amInstalled = remember(context) { AlightMotionXmlStudio.isAlightMotionInstalled(context) }
-    var busy by remember { mutableStateOf(false) }
-    var statusText by remember { mutableStateOf<String?>(null) }
-    var statusIsError by remember { mutableStateOf(false) }
 
     fun update(next: AlightMotionXmlStudio.Config) {
         config = next
         AlightMotionXmlStudio.saveConfig(context, next)
     }
 
-    val photoPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
-    ) { uris ->
-        if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
-        scope.launch {
-            busy = true
-            val imported = withContext(Dispatchers.IO) {
-                AlightMotionXmlStudio.importPickedPhotos(context, uris)
-            }
-            busy = false
-            if (imported.isNotEmpty()) {
-                update(config.copy(customPhotos = imported))
-                statusIsError = false
-                statusText = L.settings.alightMotion.photosSaved
-            } else {
-                statusIsError = true
-                statusText = L.settings.alightMotion.photoError
-            }
+    when (section) {
+        SettingsSection.ALIGHT_MOTION_EXPORT -> AlightMotionExportPage(config) { config = it }
+        SettingsSection.ALIGHT_MOTION_STYLE -> AlightMotionStylePage(config, ::update)
+        SettingsSection.ALIGHT_MOTION_EFFECTS -> AlightMotionEffectsPage(config, ::update) {
+            config = AlightMotionXmlStudio.resetDefaultEffects(context)
         }
+        SettingsSection.ALIGHT_MOTION_MEDIA_TEXT -> AlightMotionMediaTextPage(config, ::update) {
+            config = AlightMotionXmlStudio.resetDefaultTexts(context)
+        }
+        else -> AlightMotionExportPage(config) { config = it }
     }
+}
+
+@Composable
+private fun AlightMotionExportPage(
+    config: AlightMotionXmlStudio.Config,
+    onConfigChanged: (AlightMotionXmlStudio.Config) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val amInstalled = remember(context) { AlightMotionXmlStudio.isAlightMotionInstalled(context) }
+    var busy by remember { mutableStateOf(false) }
+    var statusText by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
 
     fun runExport(mode: Int) {
         if (busy) return
@@ -79,7 +77,7 @@ internal fun AlightMotionStudioScreen() {
             }
             busy = false
             res.onSuccess { generated ->
-                config = config.copy(lastFilePath = generated.file.absolutePath)
+                onConfigChanged(config.copy(lastFilePath = generated.file.absolutePath))
                 when (mode) {
                     0 -> {
                         val outcome = AlightMotionXmlStudio.shareToAlightMotion(
@@ -114,27 +112,45 @@ internal fun AlightMotionStudioScreen() {
     SettingsForm(
         actions = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Button(
-                    onClick = { runExport(0) },
-                    enabled = !busy,
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                SearchableSetting(
+                    SettingsSection.ALIGHT_MOTION_EXPORT,
+                    L.settings.alightMotion.openInAm,
+                    keywords = "generate export direct share open alight motion xml"
                 ) {
-                    if (busy) {
-                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                    } else {
-                        Icon(Icons.Outlined.Movie, null, Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(L.settings.alightMotion.openInAm)
+                    Button(
+                        onClick = { runExport(0) },
+                        enabled = !busy,
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+                    ) {
+                        if (busy) {
+                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                        } else {
+                            Icon(Icons.Outlined.Movie, null, Modifier.size(18.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(L.settings.alightMotion.openInAm)
+                        }
                     }
                 }
                 SettingsActions(Modifier.fillMaxWidth(), Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { runExport(1) }, enabled = !busy) {
-                        Icon(Icons.Outlined.Share, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(L.settings.alightMotion.shareXml)
+                    SearchableSetting(
+                        SettingsSection.ALIGHT_MOTION_EXPORT,
+                        L.settings.alightMotion.shareXml,
+                        keywords = "share sheet send xml"
+                    ) {
+                        OutlinedButton(onClick = { runExport(1) }, enabled = !busy) {
+                            Icon(Icons.Outlined.Share, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(L.settings.alightMotion.shareXml)
+                        }
                     }
-                    TextButton(onClick = { runExport(2) }, enabled = !busy) {
-                        Text(L.settings.alightMotion.saveDownloads)
+                    SearchableSetting(
+                        SettingsSection.ALIGHT_MOTION_EXPORT,
+                        L.settings.alightMotion.saveDownloads,
+                        keywords = "save downloads export xml"
+                    ) {
+                        TextButton(onClick = { runExport(2) }, enabled = !busy) {
+                            Text(L.settings.alightMotion.saveDownloads)
+                        }
                     }
                 }
             }
@@ -157,10 +173,10 @@ internal fun AlightMotionStudioScreen() {
                         )
                     }
                     SettingsDetailRow(L.settings.alightMotion.aspectRatio, "9:16 (1080×1920 · 30 fps)")
-                    SettingsDetailRow(
-                        L.settings.alightMotion.activeEffects,
-                        config.extraEffects.size.toString()
-                    )
+                    SettingsDetailRow(L.settings.alightMotion.transitionPreset, config.preset.label, monospace = false)
+                    SettingsDetailRow(L.settings.alightMotion.colorFilter, config.filter.label, monospace = false)
+                    SettingsDetailRow(L.settings.alightMotion.duration, "${config.durationSeconds}s")
+                    SettingsDetailRow(L.settings.alightMotion.activeEffects, config.extraEffects.size.toString())
                     if (statusText != null) {
                         Text(
                             statusText!!,
@@ -175,15 +191,23 @@ internal fun AlightMotionStudioScreen() {
                 }
             }
         }
+    }
+}
 
+@Composable
+private fun AlightMotionStylePage(
+    config: AlightMotionXmlStudio.Config,
+    update: (AlightMotionXmlStudio.Config) -> Unit
+) {
+    SettingsForm {
         part("style", "choices", "settings.alightMotion.transitionPreset", "settings.alightMotion.colorFilter", "settings.alightMotion.duration") {
             SettingsGroupLabel(L.settings.alightMotion.styleGroup)
             SettingsCardRow(0, 3) {
                 SearchableSetting(
-                    SettingsSection.ALIGHT_MOTION,
+                    SettingsSection.ALIGHT_MOTION_STYLE,
                     L.settings.alightMotion.transitionPreset,
                     hint = L.settings.alightMotion.transitionPresetHint,
-                    keywords = "alight motion xml transition preset effects"
+                    keywords = "alight motion xml transition preset effects 3d flip swirl ripple glitch"
                 ) {
                     SettingsChoice(
                         title = L.settings.alightMotion.transitionPreset,
@@ -194,10 +218,10 @@ internal fun AlightMotionStudioScreen() {
             }
             SettingsCardRow(1, 3) {
                 SearchableSetting(
-                    SettingsSection.ALIGHT_MOTION,
+                    SettingsSection.ALIGHT_MOTION_STYLE,
                     L.settings.alightMotion.colorFilter,
                     hint = L.settings.alightMotion.colorFilterHint,
-                    keywords = "color grading filter gold teal sunset moody"
+                    keywords = "color grading filter gold teal sunset moody rays grain"
                 ) {
                     SettingsChoice(
                         title = L.settings.alightMotion.colorFilter,
@@ -208,9 +232,9 @@ internal fun AlightMotionStudioScreen() {
             }
             SettingsCardRow(2, 3) {
                 SearchableSetting(
-                    SettingsSection.ALIGHT_MOTION,
+                    SettingsSection.ALIGHT_MOTION_STYLE,
                     L.settings.alightMotion.duration,
-                    keywords = "seconds length 15s reel"
+                    keywords = "seconds length 10s 15s 20s 30s reel"
                 ) {
                     SettingsChoice(
                         title = L.settings.alightMotion.duration,
@@ -220,15 +244,32 @@ internal fun AlightMotionStudioScreen() {
                 }
             }
         }
+    }
+}
 
+@Composable
+private fun AlightMotionEffectsPage(
+    config: AlightMotionXmlStudio.Config,
+    update: (AlightMotionXmlStudio.Config) -> Unit,
+    onResetEffects: () -> Unit
+) {
+    SettingsForm(
+        actions = {
+            SettingsActions(Modifier.fillMaxWidth()) {
+                TextButton(onClick = onResetEffects) {
+                    Text(L.settings.alightMotion.resetEffects)
+                }
+            }
+        }
+    ) {
         part("effects", "toggles", "settings.alightMotion.extraEffects") {
             SettingsGroupLabel(L.settings.alightMotion.extraEffects)
             val entries = ExtraEffect.entries
             SearchableSetting(
-                SettingsSection.ALIGHT_MOTION,
+                SettingsSection.ALIGHT_MOTION_EFFECTS,
                 L.settings.alightMotion.extraEffects,
                 hint = L.settings.alightMotion.extraEffectsHint,
-                keywords = "blur glow shake rgb wave stars tile sharpen oscillate"
+                keywords = "blur glow shake rgb wave stars tile sharpen oscillate rays streaks grain swing"
             ) {
                 Column {
                     entries.forEachIndexed { idx, effect ->
@@ -249,12 +290,48 @@ internal fun AlightMotionStudioScreen() {
                 }
             }
         }
+    }
+}
 
+@Composable
+private fun AlightMotionMediaTextPage(
+    config: AlightMotionXmlStudio.Config,
+    update: (AlightMotionXmlStudio.Config) -> Unit,
+    onResetTexts: () -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var busy by remember { mutableStateOf(false) }
+    var photoStatus by remember { mutableStateOf<String?>(null) }
+    var photoError by remember { mutableStateOf(false) }
+
+    val photoPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetMultipleContents()
+    ) { uris ->
+        if (uris.isNullOrEmpty()) return@rememberLauncherForActivityResult
+        scope.launch {
+            busy = true
+            val imported = withContext(Dispatchers.IO) {
+                AlightMotionXmlStudio.importPickedPhotos(context, uris)
+            }
+            busy = false
+            if (imported.isNotEmpty()) {
+                update(config.copy(customPhotos = imported))
+                photoError = false
+                photoStatus = L.settings.alightMotion.photosSaved
+            } else {
+                photoError = true
+                photoStatus = L.settings.alightMotion.photoError
+            }
+        }
+    }
+
+    SettingsForm {
         part("media", "media", "settings.alightMotion.photos", "settings.alightMotion.singlePhotoMode") {
             SettingsGroupLabel(L.settings.alightMotion.photosGroup)
             SettingsCardRow(0, 2) {
                 SearchableSetting(
-                    SettingsSection.ALIGHT_MOTION,
+                    SettingsSection.ALIGHT_MOTION_MEDIA_TEXT,
                     L.settings.alightMotion.singlePhotoMode,
                     hint = L.settings.alightMotion.singlePhotoModeHint,
                     keywords = "single one photo repeat same image"
@@ -270,7 +347,7 @@ internal fun AlightMotionStudioScreen() {
             SettingsCardRow(1, 2) {
                 Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchableSetting(
-                        SettingsSection.ALIGHT_MOTION,
+                        SettingsSection.ALIGHT_MOTION_MEDIA_TEXT,
                         L.settings.alightMotion.photos,
                         hint = L.settings.alightMotion.photosHint,
                         keywords = "pick images krishna gallery photos"
@@ -282,6 +359,13 @@ internal fun AlightMotionStudioScreen() {
                             monospace = false
                         )
                     }
+                    if (photoStatus != null) {
+                        Text(
+                            photoStatus!!,
+                            fontSize = 13.sp,
+                            color = if (photoError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     SettingsActions(Modifier.fillMaxWidth()) {
                         OutlinedButton(onClick = { photoPicker.launch("image/*") }, enabled = !busy) {
                             Text(L.settings.alightMotion.pickPhotos)
@@ -289,7 +373,7 @@ internal fun AlightMotionStudioScreen() {
                         if (config.customPhotos.isNotEmpty()) {
                             TextButton(onClick = {
                                 AlightMotionXmlStudio.clearCustomPhotos(context)
-                                config = config.copy(customPhotos = emptyList())
+                                update(config.copy(customPhotos = emptyList()))
                             }) {
                                 Text(L.settings.alightMotion.useAutoPhotos)
                             }
@@ -304,7 +388,7 @@ internal fun AlightMotionStudioScreen() {
             val cardCount = if (config.includeTextOverlays) 2 else 1
             SettingsCardRow(0, cardCount) {
                 SearchableSetting(
-                    SettingsSection.ALIGHT_MOTION,
+                    SettingsSection.ALIGHT_MOTION_MEDIA_TEXT,
                     L.settings.alightMotion.includeText,
                     hint = L.settings.alightMotion.includeTextHint,
                     keywords = "text overlay captions clean no text"
@@ -321,7 +405,7 @@ internal fun AlightMotionStudioScreen() {
                 SettingsCardRow(1, 2) {
                     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         SearchableSetting(
-                            SettingsSection.ALIGHT_MOTION,
+                            SettingsSection.ALIGHT_MOTION_MEDIA_TEXT,
                             L.settings.alightMotion.topText,
                             keywords = "heading title krishna text overlay"
                         ) {
@@ -347,6 +431,17 @@ internal fun AlightMotionStudioScreen() {
                                     if (i == idx) newText else config.captions.getOrNull(i).orEmpty()
                                 }
                                 update(config.copy(captions = next))
+                            }
+                        }
+                        SettingsActions(Modifier.fillMaxWidth()) {
+                            SearchableSetting(
+                                SettingsSection.ALIGHT_MOTION_MEDIA_TEXT,
+                                L.settings.alightMotion.resetTexts,
+                                keywords = "reset default captions hindi krishna text"
+                            ) {
+                                TextButton(onClick = onResetTexts) {
+                                    Text(L.settings.alightMotion.resetTexts)
+                                }
                             }
                         }
                     }

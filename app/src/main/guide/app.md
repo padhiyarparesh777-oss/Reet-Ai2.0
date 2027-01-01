@@ -79,9 +79,13 @@ Use the zoom slider to adjust the crop. TalkBack calls it **Picture zoom**. Focu
 
 Open Settings → Appearance → Pets → Customize. Under **Try action**, tap any button to preview a reaction. Tap it again to replay it, or tap another button to switch reactions. For imported pets, **What it does while agents work** also lets you preview each animation state.
 
-## Alight Motion XML Studio
+## Alight Motion
 
-Open **Settings → Device tools → Alight Motion XML Studio** on Android to build **9:16 (1080×1920, 30 fps)** Alight Motion project XMLs backed by verified effects, **10 transition & effect presets**, **7 color grading filters**, and **13 stackable extra effects**. Choose a **Transition & effect preset**, **Color grading filter**, **Duration**, and any **Extra effects** you want layered onto each scene. Turn on **Single photo mode** to reuse the first photo across all 4 transition scenes, or pick up to 4 photos (or keep auto selection). Toggle **Include text overlays** off for a clean photo-only XML, or keep it on to edit the **Top heading**, **Sub heading** and **Scene captions**, then tap **Generate & open in Alight Motion** to send the XML straight into Alight Motion via `FileProvider`. You can also use **Share XML** or **Save to Downloads**.
+Open **Settings → Alight Motion** on Android to build **9:16 (1080×1920, 30 fps)** Alight Motion project XMLs backed by verified effects.
+- **Generate & share:** Check status, generate the 9:16 XML and tap **Generate & open in Alight Motion** (direct share via `FileProvider`), **Share XML**, or **Save to Downloads**.
+- **Presets & color grading:** Pick from **10 transition & effect presets**, **7 color grading filters**, and **Duration** (`10s / 15s / 20s / 30s`).
+- **Extra effects:** Stack any of the **13 verified Alight Motion effects** or tap **Reset default effects**.
+- **Media & text overlays:** Toggle **Single photo mode**, pick up to 4 photos (or keep auto selection), toggle **Include text overlays**, edit the headings and scene captions, or tap **Reset default texts**.
 
 ## Pet live screen share and control
 

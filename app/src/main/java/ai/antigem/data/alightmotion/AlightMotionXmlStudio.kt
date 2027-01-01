@@ -220,6 +220,23 @@ object AlightMotionXmlStudio {
         saveConfig(context, current.copy(customPhotos = emptyList()))
     }
 
+    fun resetDefaultTexts(context: Context): Config {
+        val next = loadConfig(context).copy(
+            includeTextOverlays = true,
+            topText = "॥ जय श्री कृष्ण ॥",
+            subText = "JAI SHRI KRISHNA",
+            captions = defaultCaptions
+        )
+        saveConfig(context, next)
+        return next
+    }
+
+    fun resetDefaultEffects(context: Context): Config {
+        val next = loadConfig(context).copy(extraEffects = ExtraEffect.defaultIds)
+        saveConfig(context, next)
+        return next
+    }
+
     /** Generates the 9:16 XML file, validates it with DOM parser, saves to Downloads + backup, and returns FileProvider URI. */
     fun generate(context: Context, config: Config): Result<GeneratedResult> = runCatching {
         val resolved = resolvePhotoUris(context, config.customPhotos)
@@ -439,6 +456,8 @@ object AlightMotionXmlStudio {
         includeSoftGlow: Boolean,
         includeSharpen: Boolean,
         includeGrain: Boolean,
+        skipGodRays: Boolean,
+        skipFilmGrain: Boolean,
         seg: Seg
     ): List<String> {
         val list = mutableListOf<String>()
@@ -488,7 +507,7 @@ object AlightMotionXmlStudio {
                 list += colorTempEffect(14.0, 0.52)
                 list += brightContEffect(0.03, 0.15)
                 list += satVibEffect(0.18, 1.24)
-                list += godRaysEffect(seg, "#ffffd27a", 1.15)
+                if (!skipGodRays) list += godRaysEffect(seg, "#ffffd27a", 1.15)
                 if (includeSoftGlow) list += softGlowEffect("#ffffe0a0", 0.09, 1.85, 0.58)
                 list += vignetteEffect(0.80, 0.55, "#ff1a0c00")
             }
@@ -497,11 +516,11 @@ object AlightMotionXmlStudio {
                 list += colorTuneEffect("0.015000,0.005000,-0.035000", "0.025000,0.010000,-0.045000")
                 list += brightContEffect(0.02, 0.18)
                 list += satVibEffect(-0.08, 1.08)
-                list += filmGrainEffect(0.09)
+                if (!skipFilmGrain) list += filmGrainEffect(0.09)
                 list += vignetteEffect(0.77, 0.68, "#ff120b05")
             }
         }
-        if (includeGrain && filter != ColorFilter.VINTAGE_FILM_GRAIN) {
+        if (includeGrain && !skipFilmGrain && filter != ColorFilter.VINTAGE_FILM_GRAIN) {
             list += filmGrainEffect(0.07)
         }
         return list
@@ -1009,7 +1028,8 @@ object AlightMotionXmlStudio {
             if (hasStars) fx += starsEffect(seg)
 
             val skipDuplicateGrain = config.preset == TransitionPreset.PIXEL_MOSAIC_GLITCH
-            fx += filterEffects(config.filter, hasGlow, hasSharpen, hasGrain && !skipDuplicateGrain, seg)
+            val skipDuplicateRays = config.preset == TransitionPreset.GOLDEN_WIPE_ZOOM
+            fx += filterEffects(config.filter, hasGlow, hasSharpen, hasGrain, skipDuplicateRays, skipDuplicateGrain, seg)
             effectTotal += fx.size
 
             layers += """    <shape id="${seg.id}" label="Scene ${idx + 1} - ${esc(config.preset.shortSlug)}" startTime="${seg.s}" endTime="${seg.e}" fillType="media" fillImage="${esc(photos[idx])}" mediaFillMode="fill" s=".rect">

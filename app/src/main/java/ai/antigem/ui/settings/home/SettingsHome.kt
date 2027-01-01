@@ -13,6 +13,7 @@ import ai.antigem.ui.settings.navigationGroup
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -43,6 +44,7 @@ internal fun SettingsHome(access: SettingsAvailability, open: (SettingsSection) 
         row(TERMINAL, icons.Terminal, green),
         row(CONNECTIONS, icons.Connections, blue),
         row(DEVICE_TOOLS, icons.Device, green),
+        row(ALIGHT_MOTION, Icons.Outlined.Movie, orange),
         row(EXTENSIONS, icons.Extensions, orange)
     )
     val app = buildList {

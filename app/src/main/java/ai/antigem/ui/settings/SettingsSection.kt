@@ -211,7 +211,11 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
     GITLAB({ L.settings.shell.gitlab }, { L.settings.dialog.signInWithTheGitlabCli }),
     ADB_CONNECT({ L.settings.setup.access }, { L.settings.setup.accessHint }),
     ANDROID_AUTOMATION({ L.settings.dialog.androidAutomation }, { L.settings.dialog.letAiAgentsSeeAndControl }),
-    ALIGHT_MOTION({ L.settings.dialog.alightMotionStudio }, { L.settings.dialog.alightMotionStudioHint }),
+    ALIGHT_MOTION({ L.settings.dialog.alightMotion }, { L.settings.dialog.alightMotionStudioHint }),
+    ALIGHT_MOTION_EXPORT({ L.settings.alightMotion.pageExport }, { L.settings.alightMotion.pageExportHint }),
+    ALIGHT_MOTION_STYLE({ L.settings.alightMotion.pageStyle }, { L.settings.alightMotion.pageStyleHint }),
+    ALIGHT_MOTION_EFFECTS({ L.settings.alightMotion.pageEffects }, { L.settings.alightMotion.pageEffectsHint }),
+    ALIGHT_MOTION_MEDIA_TEXT({ L.settings.alightMotion.pageMediaText }, { L.settings.alightMotion.pageMediaTextHint }),
     NETWORK_INTERCEPTOR({ L.settings.dialog.networkInterceptor }, { L.settings.dialog.networkInterceptorSubtitle }),
     REA({ L.settings.dialog.reaReverseEngineering }, { L.settings.dialog.letAgentsAnalyzeApksFlutterReact }),
     REA_GROUPS({ L.settings.dialog.reaToolGroups }, { L.settings.dialog.whichReaToolsEachReaMcp }),
@@ -286,7 +290,9 @@ enum class SettingsSection(private val titleText: () -> String, private val subt
         MESSAGE_QUEUE, STEM_RENDERING, FLOATING_PILLS, BOTTOM_NAVIGATION -> CHAT_NAVIGATION
         ANTIGRAVITY, CLAUDE, OPENCODE, CODEX, DSH, LOCAL, AGENT_SELECTION -> AGENTS
         SERVERS, CONNECT_PC, GITHUB, GITLAB -> CONNECTIONS
-        ADB_CONNECT, ANDROID_AUTOMATION, ALIGHT_MOTION, NETWORK_INTERCEPTOR, REA, ANDROID_DEV -> DEVICE_TOOLS
+        ADB_CONNECT, ANDROID_AUTOMATION, NETWORK_INTERCEPTOR, REA, ANDROID_DEV -> DEVICE_TOOLS
+        ALIGHT_MOTION -> MAIN
+        ALIGHT_MOTION_EXPORT, ALIGHT_MOTION_STYLE, ALIGHT_MOTION_EFFECTS, ALIGHT_MOTION_MEDIA_TEXT -> ALIGHT_MOTION
         WEBVIEW_EXTENSIONS, SLASH_COMMANDS, AGENT_TOOLS -> EXTENSIONS
         PLUGIN_REPOSITORIES -> WEBVIEW_EXTENSIONS
         PLUGIN_AUTHORS -> PLUGIN_REPOSITORIES
