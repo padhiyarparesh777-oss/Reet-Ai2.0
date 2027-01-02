@@ -5492,6 +5492,8 @@
     "jarvis.settings.sameAsAgent": "Same as agent",
     "jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd": "“This device” uses Android's recognizer and needs no sign-in. If the agent's dictation fails, Jarvis switches to the device for the rest of the session.",
     "jarvis.settings.languageEGEnHiEs": "Language (e.g. en, hi, es)",
+    "jarvis.settings.tinyAsrLanguagePack": "TinyASR Language Pack",
+    "jarvis.settings.tinyAsrLanguagePackHint": "Offline speech-to-text (16 kHz mono, ~120 MB RAM). Downloads once from Hugging Face.",
     "jarvis.settings.voiceShortcuts": "Voice shortcuts",
     "jarvis.settings.yourOwnPhrasesThatActAt": "Your own phrases that act at once, without asking the model, when you say them on their own (optionally with “Jarvis” or “please”). There are none until you add them, so a plain “okay” or “stop” in a conversation always goes to Jarvis like anything else.",
     "jarvis.settings.stopEverything": "Stop everything",

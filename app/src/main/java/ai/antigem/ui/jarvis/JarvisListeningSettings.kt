@@ -180,12 +180,12 @@ internal fun Recognition() {
         SettingsCardRow {
             SearchableSetting(
                 SettingsSection.JARVIS_RECOGNITION,
-                "TinyASR Language Pack",
-                hint = "Offline speech-to-text (16 kHz mono, ~120 MB RAM). Downloads once from Hugging Face.",
+                L.jarvis.settings.tinyAsrLanguagePack,
+                hint = L.jarvis.settings.tinyAsrLanguagePackHint,
                 keywords = "tinyasr offline model hindi english vad"
             ) {
                 SettingsChoice(
-                    "TinyASR Language Pack",
+                    L.jarvis.settings.tinyAsrLanguagePack,
                     tinyLang,
                     listOf(
                         "hi" to "Hindi / Hinglish (~30 MB)",
