@@ -34,8 +34,11 @@ object DevVoiceReporter {
                 "Is device par build toolchain available nahi tha, isliye local verification skip hui."
         }
         return when (run.stage) {
-            DevStage.COMPLETED ->
-                "Task complete! Maine \"$shortTask\" complete kar diya hai. $filePart $verifyPart"
+            DevStage.COMPLETED -> {
+                val verified = run.verification.buildStatus == "PASSED" || run.verification.testStatus == "PASSED"
+                if (verified) "Task complete! Maine \"$shortTask\" complete kar diya hai. $filePart $verifyPart"
+                else "Task finish hua Tittu, lekin verification abhi baaki hai. $filePart $verifyPart"
+            }
             DevStage.CANCELLED ->
                 "Task cancel kar diya gaya hai Tittu."
             DevStage.FAILED -> {
@@ -51,6 +54,9 @@ object DevVoiceReporter {
         if (!force && (!config.voiceReportEnabled || JarvisPreferences.quietMode.value)) return
         val app = runCatching { TeamCore.app }.getOrNull() ?: return
         runCatching {
+            // The active assistant's voice is the Jarvis/Reet voice profile in JarvisVoice (online provider or
+            // configured device voice + rate/pitch). Initialise its store explicitly for background team runs.
+            JarvisPreferences.init(app)
             JarvisVoice.init(app)
             val text = run.spokenReport.ifBlank { buildCompletionMessage(run) }
             JarvisVoice.speak(text, wait = false)
@@ -61,6 +67,7 @@ object DevVoiceReporter {
         if (!config.voiceReportEnabled || !config.voiceSpeakProgress || JarvisPreferences.quietMode.value) return
         val app = runCatching { TeamCore.app }.getOrNull() ?: return
         runCatching {
+            JarvisPreferences.init(app)
             JarvisVoice.init(app)
             JarvisVoice.speak(message, wait = false)
         }
@@ -69,6 +76,7 @@ object DevVoiceReporter {
     suspend fun speakTest() {
         val app = runCatching { TeamCore.app }.getOrNull() ?: return
         runCatching {
+            JarvisPreferences.init(app)
             JarvisVoice.init(app)
             JarvisVoice.speak(
                 "Task complete! Maine floating orb ka YouTube integration fix kar diya hai. Continuous listening ka issue bhi resolve kiya hai. 4 files update hui hain aur build verification successful raha.",

@@ -98,6 +98,7 @@ object PetVoiceChat {
     private const val KEY_CHAT_AGENT = "chat_agent"
     private const val KEY_CUSTOM_TTS_KEY = "custom_tts_api_key"
     private const val KEY_CUSTOM_AI_KEY = "custom_ai_api_key"
+    private const val KEY_GEMINI_LIVE_KEY = "gemini_live_api_key"
     private const val REPLY_TIMEOUT_MS = 40_000L
     private const val TTS_CHUNK_CHARS = 165
     private const val REPORT_HIDE_MS = 12_000L
@@ -409,7 +410,7 @@ object PetVoiceChat {
                         if (!notifiedAllExhausted) {
                             notifiedAllExhausted = true
                             val msg = "Saare saved accounts ka quota kam ho gaya hai Tittu!"
-                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !isAnyCallActive(), settings = settings)
                         }
                         return@collect
                     }
@@ -426,7 +427,7 @@ object PetVoiceChat {
                         if (err == null) {
                             resetPetChat()
                             val msg = "Quota ${remPct.toInt()}% tha — ${next.email} pe auto-switch kar diya!"
-                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall, settings = settings)
+                            showExternalMessage(msg, speakIt = settings.voiceEnabled && !isAnyCallActive(), settings = settings)
                         } else {
                             Log.w(TAG, "Auto account switch failed: ${err.message}")
                             showBubble("Auto switch fail: ${err.message ?: "unknown"}", 4000L)
@@ -454,7 +455,7 @@ object PetVoiceChat {
         }
     }
 
-    /** Watches completed user lines during an active Live Call so spoken commands control the phone live! */
+    /** Watches completed user lines during an active Live Call (Gemini Live or Antigravity) so spoken commands control the phone live! */
     private fun startLiveCallCommandWatcher(ctx: Context) {
         scope.launch {
             AgyVoiceCall.state.collect { callState ->
@@ -470,9 +471,38 @@ object PetVoiceChat {
 
                 val raw = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
                 val settings = PetSettings.fromJson(raw)
+                if (!settings.liveCallControl) return@collect
+
+                val done = withContext(Dispatchers.IO) {
+                    runCatching {
+                        (if (AndroidAutomation.isServiceRunning()) tryQuickAccessibilityCommand(ctx, lastUser.text) else null)
+                            ?: PetSystemActions.tryHandle(ctx, lastUser.text)
+                            ?: PetVoiceRouter.tryHandle(ctx, lastUser.text)
+                            ?: PetAppControl.tryHandle(ctx, lastUser.text, settings)
+                    }.getOrNull()
+                }
+                if (done != null) {
+                    showBubble("✓ $done", 2800L)
+                }
+            }
+        }
+        scope.launch {
+            var lastGeminiSeq = 0L
+            PetGeminiLive.state.collect { g ->
+                if (!g.inCall) {
+                    lastGeminiSeq = 0L
+                    return@collect
+                }
+                if (g.lastCompletedUserSeq == 0L || g.lastCompletedUserSeq == lastGeminiSeq) return@collect
+                lastGeminiSeq = g.lastCompletedUserSeq
+                val text = g.lastCompletedUserText
+                if (text.isBlank()) return@collect
+
+                val raw = runCatching { AuthPreferences(ctx).petSettingsJson.first() }.getOrDefault("")
+                val settings = PetSettings.fromJson(raw)
                 if (!settings.liveCallControl || !AndroidAutomation.isServiceRunning()) return@collect
 
-                val done = runCatching { tryQuickAccessibilityCommand(ctx, lastUser.text) }.getOrNull()
+                val done = runCatching { tryQuickAccessibilityCommand(ctx, text) }.getOrNull()
                 if (done != null) {
                     showBubble("✓ $done", 2800L)
                 }
@@ -482,8 +512,11 @@ object PetVoiceChat {
 
     /** Called by dual wake words ("Hey Reet" female / "Hey Jarvis" male). */
     fun setWakePersona(isMale: Boolean) {
-        wakeMaleMode = false
-        showBubble("Haan Tittu! Reet sun rahi hai.", 2800L)
+        wakeMaleMode = isMale
+        showBubble(
+            if (isMale) "Haan Tittu! Jarvis sun raha hai." else "Haan Tittu! Reet sun rahi hai.",
+            2800L
+        )
     }
 
     /** Toggles live captions ON/OFF inside the Pet and keeps AgyVoicePreferences in sync. */
@@ -505,11 +538,33 @@ object PetVoiceChat {
 
     /** Cycles through available Live Call audio outputs (Speaker / Earpiece / Bluetooth / Headphones). */
     fun cycleCallAudioOutput(): Pair<String, String>? {
+        if (PetGeminiLive.state.value.inCall) {
+            PetGeminiLive.toggleSpeaker()
+            return PetGeminiLive.audioChip()
+        }
         val st = AgyVoiceCall.state.value
         if (!st.inCall || st.audioOutputs.isEmpty()) return null
         val curIdx = st.audioOutputs.indexOf(st.audioOutput)
         val next = st.audioOutputs[(curIdx + 1) % st.audioOutputs.size]
         return if (AgyVoiceCall.selectAudioOutput(next)) callAudioChip(next) else null
+    }
+
+    /** True when either Gemini Live or legacy Antigravity Live Call is active (including failure banner). */
+    fun isAnyCallActive(): Boolean =
+        PetGeminiLive.state.value.active || AgyVoiceCall.state.value.active
+
+    fun toggleAnyCallMute(): Boolean {
+        return if (PetGeminiLive.state.value.active) {
+            PetGeminiLive.toggleMute()
+        } else {
+            AgyVoiceCall.toggleMute()
+            AgyVoiceCall.state.value.muted
+        }
+    }
+
+    fun endAnyCall() {
+        if (PetGeminiLive.state.value.active) PetGeminiLive.end()
+        if (AgyVoiceCall.state.value.active) AgyVoiceCall.end()
     }
 
     /** Unified gesture runner for single-tap, double-tap, triple-tap, and long-press. */
@@ -528,8 +583,20 @@ object PetVoiceChat {
         when (action) {
             PetSettings.GESTURE_MENU -> onMenu()
             PetSettings.GESTURE_LIVE_CALL -> {
+                val g = PetGeminiLive.state.value
                 val st = AgyVoiceCall.state.value
-                if (st.active) {
+                if (g.active) {
+                    if (g.phase == PetGeminiLive.Phase.LIVE) {
+                        val muted = PetGeminiLive.toggleMute()
+                        onSay(if (muted) "Mic muted" else "Mic ON")
+                    } else if (g.phase == PetGeminiLive.Phase.FAILED) {
+                        PetGeminiLive.clearError()
+                        onSay("Connecting Gemini Live…")
+                        startLiveCall(context, onOpenSettings)
+                    } else {
+                        onSay("Connecting Gemini Live…")
+                    }
+                } else if (st.active) {
                     if (st.phase == AgyVoiceCall.Phase.LIVE) {
                         AgyVoiceCall.toggleMute()
                         onSay(if (!st.muted) "Mic muted" else "Mic ON")
@@ -537,13 +604,13 @@ object PetVoiceChat {
                         onSay(if (st.phase == AgyVoiceCall.Phase.FAILED) "Double-tap to close" else "Calling…")
                     }
                 } else {
-                    onSay("Calling…")
+                    onSay(if (settings.petLiveProvider == PetSettings.LIVE_GEMINI) "Gemini Live…" else "Calling…")
                     startLiveCall(context, onOpenSettings)
                 }
             }
             PetSettings.GESTURE_END_CALL -> {
-                if (AgyVoiceCall.state.value.active) {
-                    AgyVoiceCall.end()
+                if (isAnyCallActive()) {
+                    endAnyCall()
                     onSay("Call ended")
                 } else {
                     onMenu()
@@ -588,7 +655,17 @@ object PetVoiceChat {
         onFloatChat: (() -> Unit)? = null,
         onOpenSettings: (() -> Unit)? = null
     ) {
-        if (settings.liveCallPetControls && AgyVoiceCall.state.value.active) {
+        if (settings.liveCallPetControls && isAnyCallActive()) {
+            val g = PetGeminiLive.state.value
+            if (g.active) {
+                if (g.phase == PetGeminiLive.Phase.LIVE) {
+                    val muted = PetGeminiLive.toggleMute()
+                    onSay(if (muted) "Mic muted" else "Mic ON")
+                } else {
+                    onSay(if (g.phase == PetGeminiLive.Phase.FAILED) "Double-tap to close" else "Connecting Gemini Live…")
+                }
+                return
+            }
             val st = AgyVoiceCall.state.value
             if (st.phase == AgyVoiceCall.Phase.LIVE) {
                 AgyVoiceCall.toggleMute()
@@ -624,8 +701,8 @@ object PetVoiceChat {
         onFloatChat: (() -> Unit)? = null,
         onOpenSettings: (() -> Unit)? = null
     ) {
-        if (settings.liveCallPetControls && AgyVoiceCall.state.value.active) {
-            AgyVoiceCall.end()
+        if (settings.liveCallPetControls && isAnyCallActive()) {
+            endAnyCall()
             onSay("Call ended")
             return
         }
@@ -765,7 +842,7 @@ object PetVoiceChat {
                     val msg = if (cleanSnippet.isNotBlank()) "$label: $cleanSnippet" else "Tittu! $label wala kaam pura ho gaya!"
                     showExternalMessage(
                         msg = msg,
-                        speakIt = settings.voiceEnabled && !AgyVoiceCall.state.value.inCall,
+                        speakIt = settings.voiceEnabled && !isAnyCallActive(),
                         settings = settings,
                         bubbleMs = REPORT_HIDE_MS
                     )
@@ -828,6 +905,23 @@ object PetVoiceChat {
         p.edit().putString(KEY_CUSTOM_AI_KEY, key.trim()).apply()
     }
 
+    /** Dedicated Gemini Live API key; falls back to [getCustomAiKey] so the Pet shares the same API key seamlessly. */
+    fun getGeminiLiveKey(context: Context): String {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        val dedicated = p.getString(KEY_GEMINI_LIVE_KEY, "").orEmpty().trim()
+        return dedicated.ifBlank { p.getString(KEY_CUSTOM_AI_KEY, "").orEmpty().trim() }
+    }
+
+    fun getDedicatedGeminiLiveKey(context: Context): String {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        return p.getString(KEY_GEMINI_LIVE_KEY, "").orEmpty()
+    }
+
+    fun setGeminiLiveKey(context: Context, key: String) {
+        val p = prefs ?: context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { prefs = it }
+        p.edit().putString(KEY_GEMINI_LIVE_KEY, key.trim()).apply()
+    }
+
     /** Clears saved pet chat id and custom AI history so the next message starts fresh with the Reet / Tittu persona. */
     fun resetPetChat() {
         prefs?.edit()?.remove(KEY_CHAT_ID)?.remove(KEY_CHAT_AGENT)?.apply()
@@ -841,9 +935,23 @@ object PetVoiceChat {
         AndroidAutomation.openAccessibilitySettings(context)
     }
 
-    /** Launches the app's built-in Antigravity Live two-way Voice Call right away (in-app or over other apps). */
+    /** Launches the Pet's Live Call: Gemini Live (default, replaces Antigravity in Pet) or legacy Antigravity Live Call. */
     fun startLiveCall(context: Context, onNeedSetup: (() -> Unit)? = null) {
         stopAll(clearBubble = true)
+        val appCtx = context.applicationContext
+        scope.launch {
+            val raw = runCatching { AuthPreferences(appCtx).petSettingsJson.first() }.getOrDefault("")
+            val settings = PetSettings.fromJson(raw)
+            if (settings.petLiveProvider != PetSettings.LIVE_AGY) {
+                PetGeminiLive.start(appCtx, settings, onNeedSetup)
+                return@launch
+            }
+            startLegacyAgyLiveCall(context, onNeedSetup)
+        }
+    }
+
+    /** Legacy Antigravity Live Call launcher (only used when user explicitly switches Pet Call Engine to Antigravity). */
+    private fun startLegacyAgyLiveCall(context: Context, onNeedSetup: (() -> Unit)? = null) {
         AgyVoicePreferences.init(context.applicationContext)
         // Make sure voice is marked picked if user already chose one (default Fola works immediately).
         if (!AgyVoicePreferences.picked.value) {
@@ -999,7 +1107,7 @@ object PetVoiceChat {
         abandonFocus()
     }
 
-    private fun showBubble(text: String, autoClearMs: Long = 0L) {
+    internal fun showBubble(text: String, autoClearMs: Long = 0L) {
         bubbleClearJob?.cancel()
         _bubbleText.value = text
         if (autoClearMs > 0L) {

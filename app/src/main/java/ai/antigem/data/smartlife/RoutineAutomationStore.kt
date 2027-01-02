@@ -267,25 +267,29 @@ object RoutineAutomationStore {
      * Never throws; unknown ids or failed actions are reported in the summary string.
      */
     fun runRoutine(context: Context, id: String): String {
-        val all = list(context)
         val q = id.trim().lowercase()
-        val routine = all.firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
-            ?: return "Routine '$id' not found."
+        val routine = synchronized(this) {
+            list(context).firstOrNull { it.id.equals(q, true) || it.name.equals(q, true) }
+        } ?: return "Routine '$id' not found."
         val results = mutableListOf<String>()
         for (action in routine.actions) {
             val res = runCatching { executeAction(context, action) }
                 .getOrElse { e -> "failed (${e.message ?: "error"})" }
             results.add("${action.describe()} → $res")
         }
-        val updated = routine.copy(
-            lastRunAtMs = System.currentTimeMillis(),
-            runCount = routine.runCount + 1
-        )
-        val idx = all.indexOfFirst { it.id == routine.id }
-        if (idx >= 0) {
-            val next = all.toMutableList()
-            next[idx] = updated
-            writeAll(context, next)
+        val runAt = System.currentTimeMillis()
+        synchronized(this) {
+            val current = list(context)
+            val idx = current.indexOfFirst { it.id == routine.id }
+            if (idx >= 0) {
+                val next = current.toMutableList()
+                val latest = next[idx]
+                next[idx] = latest.copy(
+                    lastRunAtMs = runAt,
+                    runCount = latest.runCount + 1
+                )
+                writeAll(context, next)
+            }
         }
         val body = if (results.isEmpty()) "no actions configured" else results.joinToString("; ")
         return "${routine.name} ran (${results.size} step${if (results.size == 1) "" else "s"}): $body"

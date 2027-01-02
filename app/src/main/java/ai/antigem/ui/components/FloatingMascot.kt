@@ -214,7 +214,10 @@ private fun FloatingPet(
     val boxSize = (64f * settings.size).dp
     val opacity = settings.opacity
     val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+    val geminiState by ai.antigem.ui.components.pet.PetGeminiLive.state.collectAsState()
     val callCaptionsOn by ai.antigem.ui.components.pet.PetVoiceChat.callCaptionsVisible.collectAsState()
+    val anyCallActive = geminiState.active || callState.active
+    val anyCallMuted = if (geminiState.active) geminiState.muted else callState.muted
     val managers by ai.antigem.data.jarvis.JarvisManagers.managers.collectAsState()
     val autopilotOn = remember(managers) { managers.values.any { it.mission.autopilot } }
     val tapScope = rememberCoroutineScope()
@@ -364,6 +367,13 @@ private fun FloatingPet(
             }
             val voiceBubble by ai.antigem.ui.components.pet.PetVoiceChat.bubbleText.collectAsState()
             val callLine = when {
+                geminiState.phase == ai.antigem.ui.components.pet.PetGeminiLive.Phase.FAILED ->
+                    geminiState.error?.ifBlank { "Gemini Live failed" } ?: "Gemini Live failed"
+                geminiState.inCall && callCaptionsOn && geminiState.captionText.isNotBlank() -> {
+                    val who = if (geminiState.captionRole == ai.antigem.ui.components.pet.PetGeminiLive.Role.USER) "Tittu" else "Reet"
+                    "$who: ${geminiState.captionText.take(140)}"
+                }
+                geminiState.phase == ai.antigem.ui.components.pet.PetGeminiLive.Phase.CONNECTING -> "Connecting Gemini Live…"
                 callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED ->
                     callState.error?.ifBlank { "Call failed" } ?: "Call failed"
                 callState.inCall && callCaptionsOn ->
@@ -443,7 +453,7 @@ private fun FloatingPet(
                         sim.menuOpen = false
                         ai.antigem.ui.components.pet.PetVoiceChat.openTextInput()
                     },
-                    onLiveCall = if (callState.active) null else ({
+                    onLiveCall = if (anyCallActive) null else ({
                         sim.menuOpen = false
                         ai.antigem.ui.components.pet.PetVoiceChat.startLiveCall(context, onOpenSettings)
                     }),
@@ -467,14 +477,14 @@ private fun FloatingPet(
                         )
                         sim.say("Auditing chats…", 1.8f, force = true)
                     },
-                    callActive = callState.active,
-                    callMuted = callState.muted,
-                    callSpeakerEmoji = audioChip.first,
-                    callSpeakerLabel = audioChip.second,
+                    callActive = anyCallActive,
+                    callMuted = anyCallMuted,
+                    callSpeakerEmoji = if (geminiState.inCall) ai.antigem.ui.components.pet.PetGeminiLive.audioChip().first else audioChip.first,
+                    callSpeakerLabel = if (geminiState.inCall) ai.antigem.ui.components.pet.PetGeminiLive.audioChip().second else audioChip.second,
                     callCaptionsOn = callCaptionsOn,
                     onToggleCallMute = {
-                        ai.antigem.data.voice.AgyVoiceCall.toggleMute()
-                        sim.say(if (!callState.muted) "Mic muted" else "Mic ON", 1.5f, force = true)
+                        val muted = ai.antigem.ui.components.pet.PetVoiceChat.toggleAnyCallMute()
+                        sim.say(if (muted) "Mic muted" else "Mic ON", 1.5f, force = true)
                     },
                     onCycleCallAudio = {
                         ai.antigem.ui.components.pet.PetVoiceChat.cycleCallAudioOutput()?.let { (_, label) ->
@@ -487,7 +497,7 @@ private fun FloatingPet(
                     },
                     onEndCall = {
                         sim.menuOpen = false
-                        ai.antigem.data.voice.AgyVoiceCall.end()
+                        ai.antigem.ui.components.pet.PetVoiceChat.endAnyCall()
                         sim.say("Call ended", 1.5f, force = true)
                     },
                     autopilotOn = autopilotOn,

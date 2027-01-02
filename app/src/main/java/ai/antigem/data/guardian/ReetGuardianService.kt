@@ -2,8 +2,10 @@ package ai.antigem.data.guardian
 
 import ai.antigem.MainActivity
 import ai.antigem.R
+import ai.antigem.data.smartlife.RoutineAutomationStore
 import ai.antigem.ui.components.PermissionUtils
 import android.Manifest
+import android.app.ForegroundServiceStartNotAllowedException
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -31,6 +33,9 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 /**
  * 24/7 user-consented foreground service for Phone Guardian & Habit Monitor.
@@ -48,7 +53,9 @@ class ReetGuardianService : Service() {
     private var receiverRegistered = false
     private var isPaused = false
     private var lastChargingState: Boolean? = null
+    private var lastBatteryLevel: Int? = null
     private var lastForegroundPkg: String? = null
+    private var lastTimeTickHhmm: String? = null
     private var lastHabitRefreshMs = 0L
 
     private val deviceReceiver = object : BroadcastReceiver() {
@@ -59,12 +66,24 @@ class ReetGuardianService : Service() {
 
             when (intent.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
+                    val changed = lastChargingState != true
                     lastChargingState = true
                     engine.evaluate(DeviceSignal.ChargingChanged(true))
+                    if (changed) {
+                        dispatchRoutineTrigger(context, "charging_on") {
+                            RoutineAutomationStore.onChargingChanged(it, true)
+                        }
+                    }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    val changed = lastChargingState != false
                     lastChargingState = false
                     engine.evaluate(DeviceSignal.ChargingChanged(false))
+                    if (changed) {
+                        dispatchRoutineTrigger(context, "charging_off") {
+                            RoutineAutomationStore.onChargingChanged(it, false)
+                        }
+                    }
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
@@ -76,25 +95,44 @@ class ReetGuardianService : Service() {
                         val pct = ((level * 100) / scale).coerceIn(0, 100)
                         if (lastChargingState != null && lastChargingState != isCharging) {
                             engine.evaluate(DeviceSignal.ChargingChanged(isCharging))
+                            dispatchRoutineTrigger(context, "charging_changed") {
+                                RoutineAutomationStore.onChargingChanged(it, isCharging)
+                            }
                         }
                         lastChargingState = isCharging
                         engine.evaluate(DeviceSignal.BatteryLevel(pct, isCharging))
+                        if (lastBatteryLevel != pct) {
+                            lastBatteryLevel = pct
+                            dispatchRoutineTrigger(context, "battery_level") {
+                                RoutineAutomationStore.onBatteryLevelChanged(it, pct, isCharging)
+                            }
+                        }
                     }
                     policy.evaluateCurrentBattery()
                 }
                 Intent.ACTION_HEADSET_PLUG -> {
                     val state = intent.getIntExtra("state", -1)
                     if (state == 0 || state == 1) {
-                        engine.evaluate(DeviceSignal.HeadsetChanged(connected = state == 1, kind = "Wired"))
+                        val connected = state == 1
+                        engine.evaluate(DeviceSignal.HeadsetChanged(connected = connected, kind = "Wired"))
+                        dispatchRoutineTrigger(context, "headset_plug") {
+                            RoutineAutomationStore.onHeadphonesChanged(it, connected)
+                        }
                     }
                 }
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     val label = safeBluetoothName(context, intent)
                     engine.evaluate(DeviceSignal.HeadsetChanged(connected = true, kind = label))
+                    dispatchRoutineTrigger(context, "bt_connected") {
+                        RoutineAutomationStore.onHeadphonesChanged(it, true)
+                    }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {
                     val label = safeBluetoothName(context, intent)
                     engine.evaluate(DeviceSignal.HeadsetChanged(connected = false, kind = label))
+                    dispatchRoutineTrigger(context, "bt_disconnected") {
+                        RoutineAutomationStore.onHeadphonesChanged(it, false)
+                    }
                 }
                 Intent.ACTION_SCREEN_ON -> {
                     engine.evaluate(DeviceSignal.ScreenChanged(true))
@@ -203,12 +241,26 @@ class ReetGuardianService : Service() {
 
         // Evaluate time-window trigger rules.
         engine.evaluate(DeviceSignal.TimeTick(DeviceTriggerEngine.currentMinuteOfDay(now)), now)
+        if (!isPaused) {
+            val hhmm = SimpleDateFormat("HH:mm", Locale.US).format(Date(now))
+            if (hhmm != lastTimeTickHhmm) {
+                lastTimeTickHhmm = hhmm
+                dispatchRoutineTrigger(this, "time_tick") {
+                    RoutineAutomationStore.onTimeTick(it, hhmm)
+                }
+            }
+        }
 
         // Check foreground app trigger safely (only if Usage Access is already granted).
         val fgPkg = habitMonitor.getForegroundPackageNow()
         if (!fgPkg.isNullOrBlank() && fgPkg != lastForegroundPkg) {
             lastForegroundPkg = fgPkg
             engine.evaluate(DeviceSignal.ForegroundApp(fgPkg), now)
+            if (!isPaused) {
+                dispatchRoutineTrigger(this, "app_opened") {
+                    RoutineAutomationStore.onAppOpened(it, fgPkg)
+                }
+            }
         }
 
         // Refresh full daily habit snapshot every 5 min (or 15 min when throttled) to save battery.
@@ -253,6 +305,14 @@ class ReetGuardianService : Service() {
         return (base * saverFactor * triggerFactor).toLong().coerceIn(MIN_INTERVAL_MS, MAX_INTERVAL_MS)
     }
 
+    private fun dispatchRoutineTrigger(context: Context, label: String, block: (Context) -> Unit) {
+        val appCtx = context.applicationContext
+        scope.launch {
+            runCatching { block(appCtx) }
+                .onFailure { Log.w(TAG, "SmartLife trigger '$label' failed: ${it.message}") }
+        }
+    }
+
     private fun enterForegroundSafely(): Boolean {
         return try {
             ensureChannel()
@@ -269,6 +329,13 @@ class ReetGuardianService : Service() {
             true
         } catch (e: SecurityException) {
             Log.w(TAG, "Cannot start Guardian foreground service (security): ${e.message}")
+            false
+        } catch (e: IllegalStateException) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                Log.w(TAG, "Guardian foreground service start not allowed in background: ${e.message}")
+            } else {
+                Log.w(TAG, "Cannot start Guardian foreground service (state): ${e.message}")
+            }
             false
         } catch (e: RuntimeException) {
             Log.w(TAG, "Cannot start Guardian foreground service: ${e.message}")
@@ -425,46 +492,46 @@ class ReetGuardianService : Service() {
         const val ACTION_STOP = "ai.antigem.guardian.ACTION_STOP"
         const val ACTION_REFRESH_NOW = "ai.antigem.guardian.ACTION_REFRESH_NOW"
 
-        fun start(context: Context) {
+        private fun startServiceSafely(context: Context, action: String, foreground: Boolean = false) {
             val app = context.applicationContext
-            val intent = Intent(app, ReetGuardianService::class.java).setAction(ACTION_START)
+            val intent = Intent(app, ReetGuardianService::class.java).setAction(action)
             try {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (foreground && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     app.startForegroundService(intent)
                 } else {
                     app.startService(intent)
                 }
+            } catch (e: IllegalStateException) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && e is ForegroundServiceStartNotAllowedException) {
+                    Log.w(TAG, "Foreground service start not allowed for $action: ${e.message}")
+                } else {
+                    Log.w(TAG, "Unable to send $action to ReetGuardianService (state): ${e.message}")
+                }
+            } catch (e: SecurityException) {
+                Log.w(TAG, "Unable to send $action to ReetGuardianService (security): ${e.message}")
             } catch (e: RuntimeException) {
-                Log.w(TAG, "Unable to start ReetGuardianService: ${e.message}")
+                Log.w(TAG, "Unable to send $action to ReetGuardianService: ${e.message}")
             }
+        }
+
+        fun start(context: Context) {
+            startServiceSafely(context, ACTION_START, foreground = true)
         }
 
         fun pause(context: Context) {
-            val app = context.applicationContext
-            runCatching {
-                app.startService(Intent(app, ReetGuardianService::class.java).setAction(ACTION_PAUSE))
-            }
+            startServiceSafely(context, ACTION_PAUSE)
         }
 
         fun resume(context: Context) {
-            val app = context.applicationContext
-            runCatching {
-                app.startService(Intent(app, ReetGuardianService::class.java).setAction(ACTION_RESUME))
-            }
+            startServiceSafely(context, ACTION_RESUME)
         }
 
         fun stop(context: Context) {
-            val app = context.applicationContext
-            runCatching {
-                app.startService(Intent(app, ReetGuardianService::class.java).setAction(ACTION_STOP))
-            }
+            startServiceSafely(context, ACTION_STOP)
         }
 
         fun refreshNow(context: Context) {
-            val app = context.applicationContext
-            runCatching {
-                app.startService(Intent(app, ReetGuardianService::class.java).setAction(ACTION_REFRESH_NOW))
-            }
+            startServiceSafely(context, ACTION_REFRESH_NOW)
         }
     }
 }

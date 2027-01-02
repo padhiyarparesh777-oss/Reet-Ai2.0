@@ -1,5 +1,6 @@
 package ai.antigem.data.andee.brain
 
+import android.Manifest
 import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,8 +8,10 @@ import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -89,6 +92,17 @@ object CronScheduler {
         return true
     }
 
+    @Synchronized
+    internal fun updateTriggerAt(context: Context, id: String, triggerAtMs: Long): ScheduledReminder? {
+        val all = list(context)
+        val idx = all.indexOfFirst { it.id == id }
+        if (idx < 0) return null
+        val updated = all[idx].copy(triggerAtMs = triggerAtMs)
+        all[idx] = updated
+        save(context, all)
+        return updated
+    }
+
     fun restoreAll(context: Context) {
         val now = System.currentTimeMillis()
         list(context).filter { it.enabled }.forEach { r ->
@@ -148,34 +162,44 @@ object CronScheduler {
 
 class AndeeAlarmReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
-            CronScheduler.restoreAll(context)
-            return
+        when (intent.action) {
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED -> {
+                CronScheduler.restoreAll(context)
+                return
+            }
         }
         val id = intent.getStringExtra("reminder_id") ?: return
         val text = intent.getStringExtra("reminder_text").orEmpty().ifBlank { "Scheduled reminder" }
 
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
-        val channelId = "andee_reminders"
-        if (Build.VERSION.SDK_INT >= 26 && nm != null) {
-            nm.createNotificationChannel(
-                NotificationChannel(channelId, "Reet2.0 Reminders", NotificationManager.IMPORTANCE_HIGH)
-            )
+        val canNotify = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
+        if (canNotify) {
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            val channelId = "andee_reminders"
+            if (Build.VERSION.SDK_INT >= 26 && nm != null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(channelId, "Reet2.0 Reminders", NotificationManager.IMPORTANCE_HIGH)
+                )
+            }
+            val notif = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
+                .setContentTitle("Reet2.0 Reminder")
+                .setContentText(text)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setAutoCancel(true)
+                .build()
+            runCatching { nm?.notify(id.hashCode(), notif) }
         }
-        val notif = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
-            .setContentTitle("Reet2.0 Reminder")
-            .setContentText(text)
-            .setPriority(NotificationCompat.PRIORITY_HIGH)
-            .setAutoCancel(true)
-            .build()
-        runCatching { nm?.notify(id.hashCode(), notif) }
 
         // Reschedule recurring reminders, remove one-shot
         val all = CronScheduler.list(context)
         val match = all.firstOrNull { it.id == id } ?: return
         if (match.intervalMinutes > 0L) {
-            val next = match.copy(triggerAtMs = System.currentTimeMillis() + match.intervalMinutes * 60_000L)
+            val nextAt = System.currentTimeMillis() + match.intervalMinutes * 60_000L
+            val next = CronScheduler.updateTriggerAt(context, id, nextAt) ?: return
             CronScheduler.armAlarm(context, next)
         } else {
             CronScheduler.cancel(context, id)

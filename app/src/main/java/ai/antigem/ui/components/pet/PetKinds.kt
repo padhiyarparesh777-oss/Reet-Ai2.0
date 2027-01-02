@@ -97,6 +97,14 @@ data class PetSettings(
     val dailyLearnEnabled: Boolean = true,
     /** Personal notes/facts about Tittu that Reet always remembers. */
     val tittuProfile: String = "",
+    /** Live Call engine for the Pet: [LIVE_GEMINI] (default, replaces Antigravity inside Pet) or [LIVE_AGY]. */
+    val petLiveProvider: String = LIVE_GEMINI,
+    /** Model ID used by [PetGeminiLive] (e.g. gemini-2.5-flash-native-audio-preview-12-2025). */
+    val geminiLiveModel: String = PetGeminiLive.DEFAULT_MODEL,
+    /** Prebuilt Gemini Live voice name (Aoede, Kore, Leda, Zephyr, Puck, Charon, Fenrir, Orus). */
+    val geminiLiveVoice: String = PetGeminiLive.DEFAULT_VOICE,
+    /** Forward throttled JPEG frames from [PetLiveScreenShare] while a Gemini Live call is active. */
+    val geminiLiveShareFrames: Boolean = true,
     /** AI backend for Pet replies: auto, agy, claude, opencode, codex, dsh, or openai_custom. */
     val petAiBackend: String = PetVoiceChat.AI_AUTO,
     /** Custom OpenAI-compatible chat base URL (e.g. https://api.groq.com/openai/v1). */
@@ -210,6 +218,10 @@ data class PetSettings(
         put("autoCallCheckIn", autoCallOnCheckIn)
         put("dailyLearn", dailyLearnEnabled)
         put("tittuProfile", tittuProfile)
+        put("petLiveProvider", petLiveProvider)
+        put("geminiLiveModel", geminiLiveModel)
+        put("geminiLiveVoice", geminiLiveVoice)
+        put("geminiLiveShareFrames", geminiLiveShareFrames)
         put("petAiBackend", petAiBackend)
         put("customAiUrl", customAiUrl)
         put("customAiModel", customAiModel)
@@ -270,9 +282,12 @@ data class PetSettings(
         const val GESTURE_SCAN_QR = 11
         const val GESTURE_REACT = 12
 
+        const val LIVE_GEMINI = "gemini"
+        const val LIVE_AGY = "agy"
+
         val GESTURE_CHOICES: List<Pair<Int, String>> = listOf(
             GESTURE_MENU to "Show All Options Menu",
-            GESTURE_LIVE_CALL to "Antigravity Live Call",
+            GESTURE_LIVE_CALL to "Live Call (Gemini Live)",
             GESTURE_VOICE_CHAT to "Pet Voice Chat (Mic + Hinglish)",
             GESTURE_TYPE_CHAT to "Quick Type Chat (Ask Box)",
             GESTURE_FLOAT_CHAT to "Floating Mini Chat Window",
@@ -417,6 +432,14 @@ data class PetSettings(
                     autoCallOnCheckIn = false,
                     dailyLearnEnabled = o.optBoolean("dailyLearn", true),
                     tittuProfile = o.optString("tittuProfile", "").take(1000),
+                    petLiveProvider = o.optString("petLiveProvider", LIVE_GEMINI).takeIf {
+                        it == LIVE_GEMINI || it == LIVE_AGY
+                    } ?: LIVE_GEMINI,
+                    geminiLiveModel = o.optString("geminiLiveModel", PetGeminiLive.DEFAULT_MODEL)
+                        .ifBlank { PetGeminiLive.DEFAULT_MODEL }.take(120),
+                    geminiLiveVoice = o.optString("geminiLiveVoice", PetGeminiLive.DEFAULT_VOICE)
+                        .ifBlank { PetGeminiLive.DEFAULT_VOICE }.take(40),
+                    geminiLiveShareFrames = o.optBoolean("geminiLiveShareFrames", true),
                     petAiBackend = o.optString("petAiBackend", PetVoiceChat.AI_AUTO).takeIf {
                         it in setOf(
                             PetVoiceChat.AI_AUTO,

@@ -345,10 +345,17 @@ object AndroidAutomation {
     }
 
     private fun screenSize(context: Context): Pair<Int, Int> {
-        val metrics = DisplayMetrics()
+        val wm = context.getSystemService(WindowManager::class.java)
         @Suppress("DEPRECATION")
-        context.getSystemService(WindowManager::class.java).defaultDisplay.getRealMetrics(metrics)
-        return metrics.widthPixels to metrics.heightPixels
+        val display = wm?.defaultDisplay
+        if (display != null) {
+            val metrics = DisplayMetrics()
+            @Suppress("DEPRECATION")
+            display.getRealMetrics(metrics)
+            return metrics.widthPixels to metrics.heightPixels
+        }
+        val dm = context.resources.displayMetrics
+        return dm.widthPixels to dm.heightPixels
     }
 
     private fun foreground(svc: AutomationAccessibilityService, t: Target = MAIN): String {
@@ -411,8 +418,8 @@ object AndroidAutomation {
             put("android", "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
             put("device", "${Build.MANUFACTURER} ${Build.MODEL}")
             put("screen_px", "${w}x$h")
-            put("screen_on", power.isInteractive)
-            put("locked", keyguard.isKeyguardLocked)
+            put("screen_on", power?.isInteractive ?: JSONObject.NULL)
+            put("locked", keyguard?.isKeyguardLocked ?: JSONObject.NULL)
             put("foreground_package", mainRoot(svc)?.packageName ?: svc.foregroundPackage ?: JSONObject.NULL)
             put("foreground_activity", svc.foregroundClass ?: JSONObject.NULL)
             put("screenshots", if (canTakeScreenshots()) "yes" else "through ${DeviceAccess.mode.value.label} (Android 10 and older)")
@@ -533,7 +540,7 @@ object AndroidAutomation {
             val bm = context.getSystemService(android.os.BatteryManager::class.java)
             val level = intent?.getIntExtra(android.os.BatteryManager.EXTRA_LEVEL, -1) ?: -1
             val scale = intent?.getIntExtra(android.os.BatteryManager.EXTRA_SCALE, 100) ?: 100
-            put("level_percent", if (level >= 0) level * 100 / scale.coerceAtLeast(1) else bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY))
+            put("level_percent", if (level >= 0) level * 100 / scale.coerceAtLeast(1) else bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1)
             put("status", when (intent?.getIntExtra(android.os.BatteryManager.EXTRA_STATUS, -1)) {
                 android.os.BatteryManager.BATTERY_STATUS_CHARGING -> "charging"
                 android.os.BatteryManager.BATTERY_STATUS_FULL -> "full"
@@ -560,9 +567,9 @@ object AndroidAutomation {
             intent?.getIntExtra(android.os.BatteryManager.EXTRA_TEMPERATURE, Int.MIN_VALUE)?.takeIf { it != Int.MIN_VALUE }?.let { put("temperature_c", it / 10.0) }
             intent?.getIntExtra(android.os.BatteryManager.EXTRA_VOLTAGE, -1)?.takeIf { it > 0 }?.let { put("voltage_mv", it) }
             intent?.getStringExtra(android.os.BatteryManager.EXTRA_TECHNOLOGY)?.let { put("technology", it) }
-            bm.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW).takeIf { it != Int.MIN_VALUE && it != 0 }?.let { put("current_now_ua", it) }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) bm.computeChargeTimeRemaining().takeIf { it > 0 }?.let { put("charge_time_remaining_min", it / 60_000) }
-            put("power_save_mode", context.getSystemService(PowerManager::class.java).isPowerSaveMode)
+            bm?.getIntProperty(android.os.BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)?.takeIf { it != Int.MIN_VALUE && it != 0 }?.let { put("current_now_ua", it) }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) bm?.computeChargeTimeRemaining()?.takeIf { it > 0 }?.let { put("charge_time_remaining_min", it / 60_000) }
+            put("power_save_mode", context.getSystemService(PowerManager::class.java)?.isPowerSaveMode ?: JSONObject.NULL)
         })
 
         if (want("device")) info.put("device", JSONObject().apply {
@@ -583,12 +590,17 @@ object AndroidAutomation {
         })
 
         if (want("memory")) info.put("memory", JSONObject().apply {
-            val mi = android.app.ActivityManager.MemoryInfo()
-            context.getSystemService(android.app.ActivityManager::class.java).getMemoryInfo(mi)
-            put("ram_total", gib(mi.totalMem))
-            put("ram_available", gib(mi.availMem))
-            put("ram_used_percent", ((mi.totalMem - mi.availMem) * 100 / mi.totalMem.coerceAtLeast(1)).toInt())
-            put("low_memory", mi.lowMemory)
+            val actMgr = context.getSystemService(android.app.ActivityManager::class.java)
+            if (actMgr != null) {
+                val mi = android.app.ActivityManager.MemoryInfo()
+                actMgr.getMemoryInfo(mi)
+                put("ram_total", gib(mi.totalMem))
+                put("ram_available", gib(mi.availMem))
+                put("ram_used_percent", ((mi.totalMem - mi.availMem) * 100 / mi.totalMem.coerceAtLeast(1)).toInt())
+                put("low_memory", mi.lowMemory)
+            } else {
+                put("error", "ActivityManager unavailable")
+            }
         })
 
         if (want("storage")) info.put("storage", JSONObject().apply {
@@ -603,25 +615,27 @@ object AndroidAutomation {
         if (want("display")) info.put("display", JSONObject().apply {
             val metrics = DisplayMetrics()
             @Suppress("DEPRECATION")
-            val display = context.getSystemService(WindowManager::class.java).defaultDisplay
-            @Suppress("DEPRECATION")
-            display.getRealMetrics(metrics)
-            put("resolution_px", "${metrics.widthPixels}x${metrics.heightPixels}")
-            put("density_dpi", metrics.densityDpi)
-            put("refresh_rate_hz", display.refreshRate.toInt())
-            put("rotation_degrees", display.rotation * 90)
+            val display = context.getSystemService(WindowManager::class.java)?.defaultDisplay
+            if (display != null) {
+                @Suppress("DEPRECATION")
+                display.getRealMetrics(metrics)
+                put("resolution_px", "${metrics.widthPixels}x${metrics.heightPixels}")
+                put("density_dpi", metrics.densityDpi)
+                put("refresh_rate_hz", display.refreshRate.toInt())
+                put("rotation_degrees", display.rotation * 90)
+            }
             put("font_scale", context.resources.configuration.fontScale)
             put("dark_mode", (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
             runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS) }.getOrNull()?.let { put("brightness_0_255", it) }
             runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS_MODE) == Settings.System.SCREEN_BRIGHTNESS_MODE_AUTOMATIC }.getOrNull()?.let { put("auto_brightness", it) }
             runCatching { Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_OFF_TIMEOUT) }.getOrNull()?.let { put("screen_timeout_s", it / 1000) }
-            put("screen_on", context.getSystemService(PowerManager::class.java).isInteractive)
-            put("locked", context.getSystemService(KeyguardManager::class.java).isKeyguardLocked)
+            put("screen_on", context.getSystemService(PowerManager::class.java)?.isInteractive ?: JSONObject.NULL)
+            put("locked", context.getSystemService(KeyguardManager::class.java)?.isKeyguardLocked ?: JSONObject.NULL)
         })
 
         if (want("network")) info.put("network", JSONObject().apply {
             val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
-            val caps = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) cm.getNetworkCapabilities(cm.activeNetwork) else null
+            val caps = if (cm != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) cm.getNetworkCapabilities(cm.activeNetwork) else null
             put("connected", caps != null)
             if (caps != null) {
                 put("type", when {
@@ -633,7 +647,7 @@ object AndroidAutomation {
                 })
                 put("vpn", caps.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN))
                 put("internet_validated", caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_VALIDATED))
-                put("metered", cm.isActiveNetworkMetered)
+                put("metered", cm?.isActiveNetworkMetered ?: JSONObject.NULL)
                 put("down_kbps", caps.linkDownstreamBandwidthKbps)
                 put("up_kbps", caps.linkUpstreamBandwidthKbps)
             }
@@ -647,30 +661,34 @@ object AndroidAutomation {
 
         if (want("audio")) info.put("audio", JSONObject().apply {
             val am = context.getSystemService(android.media.AudioManager::class.java)
-            put("ringer_mode", when (am.ringerMode) {
-                android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
-                android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
-                else -> "normal"
-            })
-            listOf(
-                "media" to android.media.AudioManager.STREAM_MUSIC, "ring" to android.media.AudioManager.STREAM_RING,
-                "notification" to android.media.AudioManager.STREAM_NOTIFICATION, "alarm" to android.media.AudioManager.STREAM_ALARM,
-                "call" to android.media.AudioManager.STREAM_VOICE_CALL
-            ).forEach { (label, stream) -> put("${label}_volume", "${am.getStreamVolume(stream)}/${am.getStreamMaxVolume(stream)}") }
-            put("music_playing", am.isMusicActive)
-            put("headphones_connected", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
-                am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
-                    it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
-                        it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
-                } else am.isWiredHeadsetOn)
+            if (am != null) {
+                put("ringer_mode", when (am.ringerMode) {
+                    android.media.AudioManager.RINGER_MODE_SILENT -> "silent"
+                    android.media.AudioManager.RINGER_MODE_VIBRATE -> "vibrate"
+                    else -> "normal"
+                })
+                listOf(
+                    "media" to android.media.AudioManager.STREAM_MUSIC, "ring" to android.media.AudioManager.STREAM_RING,
+                    "notification" to android.media.AudioManager.STREAM_NOTIFICATION, "alarm" to android.media.AudioManager.STREAM_ALARM,
+                    "call" to android.media.AudioManager.STREAM_VOICE_CALL
+                ).forEach { (label, stream) -> put("${label}_volume", "${am.getStreamVolume(stream)}/${am.getStreamMaxVolume(stream)}") }
+                put("music_playing", am.isMusicActive)
+                put("headphones_connected", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
+                    am.getDevices(android.media.AudioManager.GET_DEVICES_OUTPUTS).any {
+                        it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADPHONES || it.type == android.media.AudioDeviceInfo.TYPE_WIRED_HEADSET ||
+                            it.type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP || it.type == android.media.AudioDeviceInfo.TYPE_USB_HEADSET
+                    } else am.isWiredHeadsetOn)
+            } else {
+                put("error", "AudioManager unavailable")
+            }
         })
 
         if (want("system")) info.put("system", JSONObject().apply {
             val nm = context.getSystemService(android.app.NotificationManager::class.java)
             put("do_not_disturb", if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M)
-                nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL else false)
+                nm != null && nm.currentInterruptionFilter != android.app.NotificationManager.INTERRUPTION_FILTER_ALL else false)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)
-                put("location_enabled", context.getSystemService(android.location.LocationManager::class.java).isLocationEnabled)
+                put("location_enabled", context.getSystemService(android.location.LocationManager::class.java)?.isLocationEnabled ?: JSONObject.NULL)
             put("developer_options", Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1)
             put("locale", java.util.Locale.getDefault().toLanguageTag())
             put("time_zone", java.util.TimeZone.getDefault().id)
@@ -685,13 +703,13 @@ object AndroidAutomation {
 
     // ---------------- UI tree ----------------
 
-    private fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
+    private suspend fun uiTree(svc: AutomationAccessibilityService, filter: String?, allWindows: Boolean, max: Int, t: Target = MAIN): String {
         elements.clear()
         elementDisplay.clear()
         val roots = if (t.virtual) {
             var windows = windowsOn(svc, t.displayId)
             // a window that just opened is reported a moment later
-            repeat(8) { if (windows.isEmpty()) { Thread.sleep(150); windows = windowsOn(svc, t.displayId) } }
+            repeat(8) { if (windows.isEmpty()) { delay(150); windows = windowsOn(svc, t.displayId) } }
             if (allWindows) windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
             else listOfNotNull(topAppRoot(svc, t.displayId)?.let { "${it.packageName}" to it })
         } else if (allWindows) svc.windows.mapNotNull { w -> w.root?.let { "${w.title ?: it.packageName} (${windowType(w.type)})" to it } }
@@ -824,8 +842,16 @@ object AndroidAutomation {
             note = when {
                 submitted -> " Submitted."
                 t.virtual -> if (runCatching { VScreen.key(KeyEvent.KEYCODE_ENTER) }.getOrDefault(false)) " Pressed enter." else " Couldn't press enter; tap the send/search button instead."
-                DeviceAccess.shell("input keyevent 66", 15).exitCode == 0 -> " Pressed enter."
-                else -> " Couldn't press enter (needs Android 11+ or shell access: ADB, Shizuku or root); tap the send/search button instead."
+                else -> {
+                    val notReady = DeviceAccess.notReadyMessage()
+                    if (notReady != null) {
+                        " Couldn't press enter ($notReady); tap the send/search button instead."
+                    } else if (DeviceAccess.shell("input keyevent 66", 15).exitCode == 0) {
+                        " Pressed enter."
+                    } else {
+                        " Couldn't press enter (needs Android 11+ or shell access: ADB, Shizuku or root); tap the send/search button instead."
+                    }
+                }
             }
         }
         svc.awaitIdle(displayId = t.displayId)

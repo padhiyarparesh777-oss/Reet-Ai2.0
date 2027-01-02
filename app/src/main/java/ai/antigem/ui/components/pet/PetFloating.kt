@@ -489,8 +489,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
 
         stageWin?.let { w ->
             val callState = ai.antigem.data.voice.AgyVoiceCall.state.value
-            val hasCallCaption = (callState.inCall && PetVoiceChat.callCaptionsVisible.value &&
-                callState.lines.any { it.text.isNotBlank() }) ||
+            val geminiState = PetGeminiLive.state.value
+            val hasCallCaption = (geminiState.inCall && PetVoiceChat.callCaptionsVisible.value &&
+                geminiState.captionText.isNotBlank()) ||
+                geminiState.phase == PetGeminiLive.Phase.FAILED ||
+                (callState.inCall && PetVoiceChat.callCaptionsVisible.value &&
+                    callState.lines.any { it.text.isNotBlank() }) ||
                 callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED
             val hasVoiceBubble = PetVoiceChat.bubbleText.value.isNotEmpty() || hasCallCaption
             if (s.speechVisible || hasVoiceBubble || particlesAlive(s)) {
@@ -645,6 +649,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val inputOpen by PetVoiceChat.inputOpen.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val geminiState by PetGeminiLive.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
         LaunchedEffect(agentWorking, voicePhase) {
             s.setAgentWorking(agentWorking || voicePhase == PetVoiceChat.Phase.THINKING)
@@ -653,7 +658,12 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                 s.jump(160f)
             }
         }
-        LaunchedEffect(voiceBubble, inputOpen, liveSharing, callState.lines.lastOrNull()?.text, callState.inCall, callState.phase, callState.error, callCaptionsOn) {
+        LaunchedEffect(
+            voiceBubble, inputOpen, liveSharing,
+            callState.lines.lastOrNull()?.text, callState.inCall, callState.phase, callState.error,
+            geminiState.captionText, geminiState.inCall, geminiState.phase, geminiState.error,
+            callCaptionsOn
+        ) {
             follow(ses)
         }
         PetAttentionEffects(s, s.tuning.agentReact)
@@ -704,8 +714,17 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val voiceBubble by PetVoiceChat.bubbleText.collectAsState()
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val geminiState by PetGeminiLive.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
+        val anyCallActive = geminiState.active || callState.active
         val callLine = when {
+            geminiState.phase == PetGeminiLive.Phase.FAILED ->
+                geminiState.error?.ifBlank { "Gemini Live failed" } ?: "Gemini Live failed"
+            geminiState.inCall && callCaptionsOn && geminiState.captionText.isNotBlank() -> {
+                val who = if (geminiState.captionRole == PetGeminiLive.Role.USER) "Tittu" else "Reet"
+                "$who: ${geminiState.captionText.take(140)}"
+            }
+            geminiState.phase == PetGeminiLive.Phase.CONNECTING -> "Connecting Gemini Live…"
             callState.phase == ai.antigem.data.voice.AgyVoiceCall.Phase.FAILED ->
                 callState.error?.ifBlank { "Call failed" } ?: "Call failed"
             callState.inCall && callCaptionsOn ->
@@ -864,10 +883,13 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
         val s = ses.sim
         val liveSharing by PetLiveScreenShare.isSharing.collectAsState()
         val callState by ai.antigem.data.voice.AgyVoiceCall.state.collectAsState()
+        val geminiState by PetGeminiLive.state.collectAsState()
         val callCaptionsOn by PetVoiceChat.callCaptionsVisible.collectAsState()
         val managers by ai.antigem.data.jarvis.JarvisManagers.managers.collectAsState()
         val autopilotOn = remember(managers) { managers.values.any { it.mission.autopilot } }
-        val audioChip = PetVoiceChat.callAudioChip(callState.audioOutput)
+        val audioChip = if (geminiState.inCall) PetGeminiLive.audioChip() else PetVoiceChat.callAudioChip(callState.audioOutput)
+        val anyCallActive = geminiState.active || callState.active
+        val anyCallMuted = if (geminiState.active) geminiState.muted else callState.muted
         Box(
             Modifier
                 .onSizeChanged { size ->
@@ -913,7 +935,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         s.menuOpen = false
                         PetVoiceChat.openTextInput()
                     },
-                    onLiveCall = if (callState.active) null else ({
+                    onLiveCall = if (anyCallActive) null else ({
                         s.menuOpen = false
                         app?.let { PetVoiceChat.startLiveCall(it) }
                     }),
@@ -925,14 +947,14 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                         s.say("Auditing chats…", 1.8f, force = true)
                         follow(ses)
                     },
-                    callActive = callState.active,
-                    callMuted = callState.muted,
+                    callActive = anyCallActive,
+                    callMuted = anyCallMuted,
                     callSpeakerEmoji = audioChip.first,
                     callSpeakerLabel = audioChip.second,
                     callCaptionsOn = callCaptionsOn,
                     onToggleCallMute = {
-                        ai.antigem.data.voice.AgyVoiceCall.toggleMute()
-                        s.say(if (!callState.muted) "Mic muted" else "Mic ON", 1.5f, force = true)
+                        val muted = PetVoiceChat.toggleAnyCallMute()
+                        s.say(if (muted) "Mic muted" else "Mic ON", 1.5f, force = true)
                         follow(ses)
                     },
                     onCycleCallAudio = {
@@ -948,7 +970,7 @@ object PetFloating : LifecycleOwner, SavedStateRegistryOwner {
                     },
                     onEndCall = {
                         s.menuOpen = false
-                        ai.antigem.data.voice.AgyVoiceCall.end()
+                        PetVoiceChat.endAnyCall()
                         s.say("Call ended", 1.5f, force = true)
                         follow(ses)
                     },

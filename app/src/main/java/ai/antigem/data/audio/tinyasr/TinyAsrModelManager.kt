@@ -6,6 +6,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.zip.GZIPInputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -51,6 +52,8 @@ object TinyAsrModelManager {
 
     private val _versionTick = MutableStateFlow(0)
     val versionTick: StateFlow<Int> = _versionTick.asStateFlow()
+
+    private val downloadBusy = AtomicBoolean(false)
 
     private val client by lazy {
         OkHttpClient.Builder()
@@ -136,30 +139,35 @@ object TinyAsrModelManager {
     }
 
     suspend fun downloadPack(context: Context, langTag: String): Result<Unit> = withContext(Dispatchers.IO) {
-        if (_state.value is DownloadState.Downloading) {
+        if (!downloadBusy.compareAndSet(false, true)) {
             return@withContext Result.failure(IllegalStateException("Another download is already running"))
         }
-        val app = context.applicationContext
-        val libVer = TinyAsrNative.safeVersion()
-        val pack = packSpec(langTag, libVer)
-        if (libVer in 1 until pack.minVersion) {
-            val msg = "TinyASR library v$libVer is older than model v${pack.minVersion}"
-            _state.value = DownloadState.Error(pack.key, msg)
-            return@withContext Result.failure(IllegalStateException(msg))
-        }
-        runCatching {
-            val vad = vadFile(app)
-            if (!vad.exists() || vad.length() < 100_000L) {
-                downloadAndGunzip(VAD_URL, vad, pack.key, "Downloading speech detector (silero-vad)...", 0f, 0.12f)
+        try {
+            val app = context.applicationContext
+            val libVer = TinyAsrNative.safeVersion()
+            val pack = packSpec(langTag, libVer)
+            if (libVer in 1 until pack.minVersion) {
+                val msg = "TinyASR library v$libVer is older than model v${pack.minVersion}"
+                _state.value = DownloadState.Error(pack.key, msg)
+                return@withContext Result.failure(IllegalStateException(msg))
             }
-            val dest = modelFile(app, pack)
-            downloadAndGunzip(pack.url, dest, pack.key, "Downloading ${pack.displayName} (~${pack.approxMb} MB)...", 0.12f, 1f)
-            _state.value = DownloadState.Idle
-            _versionTick.value++
-            Unit
-        }.onFailure { err ->
-            Log.w(TAG, "TinyASR download failed for ${pack.key}: ${err.message}", err)
-            _state.value = DownloadState.Error(pack.key, err.message ?: "Download failed")
+            _state.value = DownloadState.Downloading(pack.key, 0f, "Preparing ${pack.displayName}...")
+            runCatching {
+                val vad = vadFile(app)
+                if (!vad.exists() || vad.length() < 100_000L) {
+                    downloadAndGunzip(VAD_URL, vad, pack.key, "Downloading speech detector (silero-vad)...", 0f, 0.12f)
+                }
+                val dest = modelFile(app, pack)
+                downloadAndGunzip(pack.url, dest, pack.key, "Downloading ${pack.displayName} (~${pack.approxMb} MB)...", 0.12f, 1f)
+                _state.value = DownloadState.Idle
+                _versionTick.value++
+                Unit
+            }.onFailure { err ->
+                Log.w(TAG, "TinyASR download failed for ${pack.key}: ${err.message}", err)
+                _state.value = DownloadState.Error(pack.key, err.message ?: "Download failed")
+            }
+        } finally {
+            downloadBusy.set(false)
         }
     }
 
@@ -229,6 +237,14 @@ object TinyAsrModelManager {
         val app = context.applicationContext
         val pack = packSpec(langTag)
         TinyAsrSpeechTranscriber.releaseIfLoaded(pack.fileName)
+        if (TinyAsrSpeechTranscriber.isModelInUse(pack.fileName)) {
+            Log.w(TAG, "TinyASR model ${pack.fileName} is currently in use; deferred release scheduled, skipping delete")
+            _state.value = DownloadState.Error(
+                pack.key,
+                "Model is currently in use. Deferred release is scheduled; stop voice input and delete again."
+            )
+            return
+        }
         modelFile(app, pack).delete()
         // Remove shared VAD only when no language pack remains installed.
         val remaining = dir(app).listFiles()?.any { it.name.endsWith(".tzf") && it.length() > 1_000_000L } == true

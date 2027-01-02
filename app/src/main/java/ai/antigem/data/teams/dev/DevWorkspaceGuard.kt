@@ -14,6 +14,8 @@ import java.util.concurrent.TimeUnit
 object DevWorkspaceGuard {
     private const val MAX_SCAN_FILES = 160
     private const val CMD_TIMEOUT_SEC = 180L
+    /** Gradle/Android builds can take minutes on a phone; allow them to finish instead of failing on a short timeout. */
+    private const val GRADLE_TIMEOUT_SEC = 600L
     private const val MAX_OUTPUT_CHARS = 2_400
 
     private val skipDirs = setOf(
@@ -170,7 +172,7 @@ object DevWorkspaceGuard {
             steps += DevVerificationStep("TEST", "none detected", "SKIPPED", null, 0L, "No runnable test toolchain detected for $kind project.")
             "SKIPPED"
         } else {
-            val res = runShell(dir, testCmd, CMD_TIMEOUT_SEC)
+            val res = runShell(dir, testCmd, timeoutFor(testCmd))
             val status = if (res.exitCode == 0) "PASSED" else "FAILED"
             steps += DevVerificationStep("TEST", testCmd, status, res.exitCode, res.durationMs, res.outputTail)
             status
@@ -182,7 +184,7 @@ object DevWorkspaceGuard {
             steps += DevVerificationStep("BUILD", "none detected", "SKIPPED", null, 0L, "No runnable build toolchain detected for $kind project.")
             "SKIPPED"
         } else {
-            val res = runShell(dir, buildCmd, CMD_TIMEOUT_SEC)
+            val res = runShell(dir, buildCmd, timeoutFor(buildCmd))
             val status = if (res.exitCode == 0) "PASSED" else "FAILED"
             steps += DevVerificationStep("BUILD", buildCmd, status, res.exitCode, res.durationMs, res.outputTail)
             status
@@ -190,6 +192,9 @@ object DevWorkspaceGuard {
 
         DevVerificationSummary(buildStatus = buildStatus, testStatus = testStatus, steps = steps, projectKind = kind)
     }
+
+    private fun timeoutFor(command: String): Long =
+        if (command.contains("gradlew") || command.contains("gradle ")) GRADLE_TIMEOUT_SEC else CMD_TIMEOUT_SEC
 
     private fun detectProjectKind(dir: File): String = when {
         File(dir, "gradlew").exists() || File(dir, "settings.gradle.kts").exists() || File(dir, "build.gradle.kts").exists() -> "gradle-kotlin"
@@ -209,8 +214,19 @@ object DevWorkspaceGuard {
 
         return when (kind) {
             "gradle-kotlin" -> {
-                if (!hasBin("java")) null to null
-                else "./gradlew test --no-daemon" to "./gradlew compileDebugKotlin --no-daemon"
+                if (!File(dir, "gradlew").exists()) null to null
+                else {
+                    // On AntiGem's Android setup Java lives inside the Ubuntu container: `adev` runs the Gradle
+                    // wrapper with the Android SDK/JDK on PATH. On a normal machine plain `java` is enough.
+                    val prefix = when {
+                        hasBin("java") -> ""
+                        hasBin("adev") -> "adev "
+                        else -> null
+                    }
+                    if (prefix == null) null to null
+                    else if (prefix.isEmpty()) "./gradlew test --no-daemon" to "./gradlew compileDebugKotlin --no-daemon"
+                    else "adev './gradlew test --no-daemon'" to "adev './gradlew compileDebugKotlin --no-daemon'"
+                }
             }
             "node-pnpm" -> {
                 if (!hasBin("pnpm")) null to null

@@ -87,8 +87,9 @@ object PetLiveScreenShare {
         val appCtx = context.applicationContext
         scope.launch {
             var wasInCall = false
-            AgyVoiceCall.state.collect { callState ->
-                val nowInCall = callState.inCall
+            kotlinx.coroutines.flow.combine(AgyVoiceCall.state, PetGeminiLive.state) { agy, gem ->
+                agy.inCall || gem.inCall
+            }.collect { nowInCall ->
                 if (nowInCall && !wasInCall) {
                     val raw = runCatching { AuthPreferences(appCtx).petSettingsJson.first() }.getOrDefault("")
                     val st = PetSettings.fromJson(raw)
@@ -162,6 +163,7 @@ object PetLiveScreenShare {
         _isSharing.value = false
         captureJob?.cancel()
         captureJob = null
+        _latestBitmap.value = null
         _latestJpegBase64.value = ""
         _statusText.value = "Off"
     }

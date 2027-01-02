@@ -4,6 +4,7 @@ import android.util.Log
 import ai.antigem.data.daemon.IdeDaemonManager
 import ai.antigem.data.local.LocalEnvironmentManager
 import ai.antigem.data.remote.PromptExpansion
+import ai.antigem.data.system.AgentAnalyticsCollector
 import ai.antigem.data.teams.Access
 import ai.antigem.data.teams.ChatLine
 import ai.antigem.data.teams.TeamCore
@@ -61,6 +62,7 @@ object DevTeamOrchestrator {
     private val pausedStages = ConcurrentHashMap<String, DevStage>()
     private val approvalGates = ConcurrentHashMap<String, CompletableDeferred<Pair<Boolean, String>>>()
     private val logSeq = AtomicLong(1L)
+    private val historyLock = Any()
 
     @Volatile private var initialized = false
 
@@ -100,9 +102,11 @@ object DevTeamOrchestrator {
                     rec
                 }
             }
-            _history.value = saved
-            if (_currentRun.value == null) {
-                _currentRun.value = saved.firstOrNull { !it.isTerminal } ?: saved.firstOrNull()
+            synchronized(historyLock) {
+                _history.value = saved
+                if (_currentRun.value == null) {
+                    _currentRun.value = saved.firstOrNull { !it.isTerminal } ?: saved.firstOrNull()
+                }
             }
         }.onFailure { Log.w(TAG, "Failed to reload dev runs: ${it.message}") }
     }
@@ -169,28 +173,39 @@ object DevTeamOrchestrator {
         // One active writer per workspace. Two runs editing the same tree concurrently would corrupt each other's
         // work; the dashboard offers Pause/Resume or Cancel, or wait for task #N to finish first.
         val wsKey = runCatching { File(ws).canonicalPath }.getOrDefault(ws).trimEnd('/')
-        _history.value.firstOrNull { !it.isTerminal && runCatching { File(it.workspacePath).canonicalPath }.getOrDefault(it.workspacePath).trimEnd('/') == wsKey }
-            ?.let { active -> error("Task #${active.taskNum} is already running in this workspace. Wait for it, or pause/cancel it first.") }
-        if (cfg.autoProvisionMembers) runCatching { ensureDevTeamMembers() }
+        if (cfg.autoProvisionMembers) {
+            val hasConflict = synchronized(historyLock) { findActiveWorkspaceRunLocked(wsKey) != null }
+            if (!hasConflict) runCatching { ensureDevTeamMembers() }
+        }
         val leaderAgent = leaderAgentKind(cfg)
-        val runId = "dev_" + UUID.randomUUID().toString().replace("-", "").take(10)
-        val taskNum = (_history.value.maxOfOrNull { it.taskNum } ?: 0) + 1
-        var run = DevTaskRecord(
-            runId = runId,
-            taskNum = taskNum,
-            userRequest = clean,
-            workspacePath = ws,
-            chatId = chatId,
-            stage = DevStage.ANALYZING,
-            activeAgent = leaderAgent.name,
-            activeRole = DevRole.ANALYSIS.name,
-            maxRetries = cfg.maxCorrectionRetries,
-            startedAt = System.currentTimeMillis(),
-            updatedAt = System.currentTimeMillis()
-        )
-        run = appendLog(run, "INFO", "SYSTEM", "", "Started Autonomous Dev Team task #$taskNum in $ws")
-        persist(run)
-        _currentRun.value = run
+        val run = synchronized(historyLock) {
+            findActiveWorkspaceRunLocked(wsKey)
+                ?.let { active -> error("Task #${active.taskNum} is already running in this workspace. Wait for it, or pause/cancel it first.") }
+            val runId = "dev_" + UUID.randomUUID().toString().replace("-", "").take(10)
+            val taskNum = (_history.value.maxOfOrNull { it.taskNum } ?: 0) + 1
+            val created = appendLog(
+                DevTaskRecord(
+                    runId = runId,
+                    taskNum = taskNum,
+                    userRequest = clean,
+                    workspacePath = ws,
+                    chatId = chatId,
+                    stage = DevStage.ANALYZING,
+                    activeAgent = leaderAgent.name,
+                    activeRole = DevRole.ANALYSIS.name,
+                    maxRetries = cfg.maxCorrectionRetries,
+                    startedAt = System.currentTimeMillis(),
+                    updatedAt = System.currentTimeMillis()
+                ),
+                "INFO", "SYSTEM", "", "Started Autonomous Dev Team task #$taskNum in $ws"
+            )
+            persistLocked(created)
+            _currentRun.value = created
+            created
+        }
+        if (c.attached) c.bump()
+        val runId = run.runId
+        val taskNum = run.taskNum
         postChatLine(chatId, "Dev Team #$taskNum started: ${clean.take(120)}\nWorkspace: $ws", level = 1)
 
         val job = c.scope.launch {
@@ -242,9 +257,11 @@ object DevTeamOrchestrator {
     fun deleteHistoryEntry(runId: String) {
         if (jobs.containsKey(runId)) return
         if (c.attached) runCatching { c.db.deleteDevRun(runId) }
-        val updated = _history.value.filterNot { it.runId == runId }
-        _history.value = updated
-        if (_currentRun.value?.runId == runId) _currentRun.value = updated.firstOrNull()
+        synchronized(historyLock) {
+            val updated = _history.value.filterNot { it.runId == runId }
+            _history.value = updated
+            if (_currentRun.value?.runId == runId) _currentRun.value = updated.firstOrNull()
+        }
     }
 
     suspend fun speakRunReport(runId: String, force: Boolean = true) {
@@ -574,6 +591,7 @@ object DevTeamOrchestrator {
             }
 
             val finalStage = if (finalPassed) DevStage.COMPLETED else DevStage.FAILED
+            checkCancelled(runId)
             val errMsg = when {
                 finalPassed -> null
                 run.verification.buildStatus == "FAILED" || run.verification.testStatus == "FAILED" ->
@@ -582,6 +600,7 @@ object DevTeamOrchestrator {
                     "Code audit reported unresolved issues after $iteration iteration(s)."
                 else -> "Run did not pass verification."
             }
+            val lastAgent = run.activeAgent.takeIf { it.isNotBlank() && it != "SYSTEM" } ?: executor.name
             val finalReport = buildFinalReport(run.copy(stage = finalStage, errorMessage = errMsg))
             val spoken = DevVoiceReporter.buildCompletionMessage(run.copy(stage = finalStage, errorMessage = errMsg))
             run = run.copy(
@@ -602,6 +621,7 @@ object DevTeamOrchestrator {
                 if (finalPassed) "Autonomous Dev Team completed task #${run.taskNum}." else "Autonomous Dev Team failed: $errMsg"
             )
             persist(run)
+            recordRunAnalytics(run, success = finalPassed, fallbackAgent = lastAgent)
             postChatLine(chatId, finalReport, level = 2)
             DevVoiceReporter.speakCompletion(run, cfg)
         } catch (ce: CancellationException) {
@@ -622,6 +642,7 @@ object DevTeamOrchestrator {
             val msg = t.message ?: t.javaClass.simpleName
             Log.w(TAG, "Pipeline failed for $runId: $msg", t)
             var cur = findRun(runId) ?: run
+            val lastAgent = cur.activeAgent.takeIf { it.isNotBlank() && it != "SYSTEM" } ?: executor.name
             cur = cur.copy(
                 stage = DevStage.FAILED,
                 endedAt = System.currentTimeMillis(),
@@ -632,6 +653,7 @@ object DevTeamOrchestrator {
             cur = cur.copy(finalReport = buildFinalReport(cur), spokenReport = DevVoiceReporter.buildCompletionMessage(cur))
             cur = appendLog(cur, "ERROR", "SYSTEM", "", "Fatal error: $msg")
             persist(cur)
+            recordRunAnalytics(cur, success = false, fallbackAgent = lastAgent)
             postChatLine(chatId, "Dev Team #${cur.taskNum} failed: $msg", level = 2)
             DevVoiceReporter.speakCompletion(cur, cfg)
         } finally {
@@ -679,6 +701,7 @@ object DevTeamOrchestrator {
         for ((agentIdx, agent) in agents.withIndex()) {
             val models = DevModelRouter.pickChain(c.vm, agent, role, config)
             for ((modelIdx, modelId) in models.withIndex()) {
+                checkCancelled(runId)
                 val fallbackNote = when {
                     agentIdx > 0 -> "Fallback agent ${agent.name} (${modelId.ifBlank { "default" }})"
                     modelIdx > 0 -> "Fallback model ${modelId.ifBlank { "default" }}"
@@ -762,9 +785,48 @@ object DevTeamOrchestrator {
     }.getOrDefault(emptyList())
 
     private suspend fun awaitIfPaused(runId: String, current: DevTaskRecord): DevTaskRecord {
+        checkCancelled(runId)
         val gate = pauseGates[runId] ?: return current
         gate.await()
+        checkCancelled(runId)
         return findRun(runId) ?: current
+    }
+
+    private fun checkCancelled(runId: String) {
+        if (findRun(runId)?.cancelRequested == true) {
+            throw CancellationException("Cancelled by user")
+        }
+    }
+
+    private fun findActiveWorkspaceRunLocked(wsKey: String): DevTaskRecord? =
+        _history.value.firstOrNull {
+            !it.isTerminal &&
+                runCatching { File(it.workspacePath).canonicalPath }.getOrDefault(it.workspacePath).trimEnd('/') == wsKey
+        }
+
+    private fun recordRunAnalytics(run: DevTaskRecord, success: Boolean, fallbackAgent: String) {
+        runCatching {
+            val app = c.app
+            val agent = run.activeAgent.ifBlank { fallbackAgent }
+            val tokens = AgentAnalyticsCollector.estimateTokens(
+                buildString {
+                    append(run.userRequest)
+                    append(run.analysisSummary)
+                    append(run.planSummary)
+                    append(run.improvedPrompt)
+                    append(run.implementationSummary)
+                    append(run.finalReport)
+                }
+            )
+            AgentAnalyticsCollector.recordTurn(
+                context = app,
+                agent = agent,
+                latencyMs = run.durationMs,
+                success = success,
+                tokens = tokens,
+                error = if (success) null else run.errorMessage
+            )
+        }
     }
 
     private fun requestApproval(run: DevTaskRecord, reason: String): DevTaskRecord {
@@ -811,6 +873,13 @@ object DevTeamOrchestrator {
     }
 
     private fun persist(run: DevTaskRecord) {
+        synchronized(historyLock) {
+            persistLocked(run)
+        }
+        if (c.attached) c.bump()
+    }
+
+    private fun persistLocked(run: DevTaskRecord) {
         val stamped = run.copy(updatedAt = System.currentTimeMillis())
         if (_currentRun.value?.runId == stamped.runId || _currentRun.value == null) {
             _currentRun.value = stamped
@@ -824,7 +893,6 @@ object DevTeamOrchestrator {
                 val json = TeamJson.encodeToString(DevTaskRecord.serializer(), stamped)
                 c.db.putDevRun(stamped.runId, stamped.taskNum, stamped.stage.name, stamped.startedAt, stamped.updatedAt, json)
             }.onFailure { Log.w(TAG, "Failed to persist dev run ${stamped.runId}: ${it.message}") }
-            c.bump()
         }
     }
 

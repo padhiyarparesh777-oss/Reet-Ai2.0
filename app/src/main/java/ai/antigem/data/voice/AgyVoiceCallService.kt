@@ -41,16 +41,34 @@ class AgyVoiceCallService : Service() {
         // Always first: a service started with startForegroundService() must call startForeground(), even when the
         // call already ended or failed meanwhile (Android ends the app otherwise). It stops itself below once the
         // call is over; nothing else may stop it before this ran.
+        val isGemini = intent?.action == ACTION_GEMINI ||
+            (!AgyVoiceCall.state.value.inCall && ai.antigem.ui.components.pet.PetGeminiLive.state.value.inCall)
         val started = runCatching {
             val initial = intent?.let { IntentCompat.getParcelableExtra(it, EXTRA_NOTIFICATION, Notification::class.java) }
-            val n = initial ?: notification(this, AgyVoiceCall.state.value)
+            val n = initial ?: if (isGemini) {
+                geminiNotification(this, ai.antigem.ui.components.pet.PetGeminiLive.state.value)
+            } else {
+                notification(this, AgyVoiceCall.state.value)
+            }
             if (Build.VERSION.SDK_INT >= 30) startForeground(NOTIF_ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE)
             else startForeground(NOTIF_ID, n)
         }
         if (started.isFailure) android.util.Log.w("AgyVoiceCall", "call service could not go foreground: ${started.exceptionOrNull()}")
         when (intent?.action) {
-            ACTION_MUTE -> AgyVoiceCall.toggleMute()
-            ACTION_END -> AgyVoiceCall.end()
+            ACTION_MUTE -> {
+                if (ai.antigem.ui.components.pet.PetGeminiLive.state.value.active) {
+                    ai.antigem.ui.components.pet.PetGeminiLive.toggleMute()
+                } else {
+                    AgyVoiceCall.toggleMute()
+                }
+            }
+            ACTION_END -> {
+                if (ai.antigem.ui.components.pet.PetGeminiLive.state.value.active) {
+                    ai.antigem.ui.components.pet.PetGeminiLive.end()
+                } else {
+                    AgyVoiceCall.end()
+                }
+            }
         }
         if (started.isFailure) {
             stopSelf(startId)
@@ -59,21 +77,33 @@ class AgyVoiceCallService : Service() {
         wakeLock.acquire(this, 4 * 60 * 60 * 1000L)
         job?.cancel()
         job = scope.launch {
-            AgyVoiceCall.state
-                .map { Triple(it.phase, it.muted, it.agentSpeaking) to it }
-                .distinctUntilChanged { a, b -> a.first == b.first }
-                .collect { (_, st) ->
-                    if (!st.active || st.phase == AgyVoiceCall.Phase.FAILED) {
-                        // only when no newer start came in (a new call right after this one keeps the service)
-                    stopSelf(startId)
+            kotlinx.coroutines.flow.combine(
+                AgyVoiceCall.state,
+                ai.antigem.ui.components.pet.PetGeminiLive.state
+            ) { agy, gem -> agy to gem }
+                .distinctUntilChanged { a, b ->
+                    a.first.phase == b.first.phase && a.first.muted == b.first.muted &&
+                        a.first.agentSpeaking == b.first.agentSpeaking &&
+                        a.second.phase == b.second.phase && a.second.muted == b.second.muted &&
+                        a.second.agentSpeaking == b.second.agentSpeaking
+                }
+                .collect { (agy, gem) ->
+                    val gemActive = gem.inCall
+                    val agyActive = agy.active && agy.phase != AgyVoiceCall.Phase.FAILED
+                    if (!gemActive && !agyActive) {
+                        stopSelf(startId)
                         return@collect
                     }
-                runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notification(this@AgyVoiceCallService, st)) }
+                    val notif = if (gemActive) geminiNotification(this@AgyVoiceCallService, gem)
+                    else notification(this@AgyVoiceCallService, agy)
+                    runCatching { getSystemService(NotificationManager::class.java).notify(NOTIF_ID, notif) }
                 }
         }
         // the Voice call tile shows the call; the floating call window (Settings → Antigravity → Voice calls) follows it
         VoiceCallTileService.refresh(this)
-        ai.antigem.ui.voice.AgyVoiceBubble.attach(this)
+        if (!isGemini && !ai.antigem.ui.components.pet.PetGeminiLive.state.value.inCall) {
+            ai.antigem.ui.voice.AgyVoiceBubble.attach(this)
+        }
         return START_NOT_STICKY
     }
 
@@ -91,6 +121,7 @@ class AgyVoiceCallService : Service() {
         private const val EXTRA_NOTIFICATION = "notification"
         const val ACTION_MUTE = "ai.antigem.agyvoice.MUTE"
         const val ACTION_END = "ai.antigem.agyvoice.END"
+        const val ACTION_GEMINI = "ai.antigem.agyvoice.GEMINI"
 
         private fun ensureChannel(context: Context) {
             if (Build.VERSION.SDK_INT < 26) return
@@ -141,12 +172,52 @@ class AgyVoiceCallService : Service() {
          * without it). There is no stop(): the service stops itself when the call is over, so it is never stopped
          * before it went foreground.
          */
+        private fun geminiNotification(context: Context, st: ai.antigem.ui.components.pet.PetGeminiLive.State): Notification {
+            ensureChannel(context)
+            val flags = PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= 23) PendingIntent.FLAG_IMMUTABLE else 0)
+            fun action(a: String, code: Int) =
+                PendingIntent.getService(context, code, Intent(context, AgyVoiceCallService::class.java).setAction(a), flags)
+            val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP), flags)
+            val text = when (st.phase) {
+                ai.antigem.ui.components.pet.PetGeminiLive.Phase.CONNECTING -> "Connecting Gemini Live…"
+                else -> when {
+                    st.muted -> L.voice.agyVoiceCallService.muted
+                    st.agentSpeaking -> "Reet is speaking"
+                    else -> "Listening…"
+                }
+            }
+            return NotificationCompat.Builder(context, CHANNEL)
+                .setSmallIcon(R.drawable.ic_notif_jarvis)
+                .setContentTitle("Gemini Live · Reet")
+                .setContentText(text)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setContentIntent(open)
+                .setShowWhen(false)
+                .addAction(0, if (st.muted) L.common.unmute else L.common.mute, action(ACTION_MUTE, 1))
+                .addAction(0, L.voice.agyVoiceCallService.end, action(ACTION_END, 2))
+                .build()
+        }
+
         fun start(context: Context) {
             val granted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
                 android.content.pm.PackageManager.PERMISSION_GRANTED
             if (!granted) return
             val initial = notification(context, AgyVoiceCall.state.value)
-            val intent = Intent(context, AgyVoiceCallService::class.java).putExtra(EXTRA_NOTIFICATION, initial)
+            val intent = Intent(context, AgyVoiceCallService::class.java)
+                .putExtra(EXTRA_NOTIFICATION, initial)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun startForGemini(context: Context) {
+            val granted = ContextCompat.checkSelfPermission(context, android.Manifest.permission.RECORD_AUDIO) ==
+                android.content.pm.PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+            val initial = geminiNotification(context, ai.antigem.ui.components.pet.PetGeminiLive.state.value)
+            val intent = Intent(context, AgyVoiceCallService::class.java)
+                .setAction(ACTION_GEMINI)
+                .putExtra(EXTRA_NOTIFICATION, initial)
             ContextCompat.startForegroundService(context, intent)
         }
     }

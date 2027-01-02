@@ -267,7 +267,20 @@ internal fun ChatSettingsContent(
                             Text("Command Palette")
                         }
                     }
-                    ai.antigem.ui.companion.CompanionToolsScreen(Modifier.weight(1f))
+                    ai.antigem.ui.companion.CompanionToolsScreen(
+                        modifier = Modifier.weight(1f),
+                        onAiPrompt = { prompt ->
+                            if (vm.sendMessage(prompt)) {
+                                nav.done()
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Could not send prompt to chat",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    )
                 }
                 SYSTEM_HUB -> ai.antigem.ui.system.SystemHubScreen()
                 NETWORK_INTERCEPTOR -> NetcapSettingsScreen(bg, border)

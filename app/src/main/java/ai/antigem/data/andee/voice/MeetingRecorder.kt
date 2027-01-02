@@ -17,7 +17,8 @@ import java.util.Locale
  * Phase 3: On-device Meeting Recorder (.m4a AAC) with metadata index & note attachment.
  */
 object MeetingRecorder {
-    private var recorder: MediaRecorder? = null
+    private val lock = Any()
+    @Volatile private var recorder: MediaRecorder? = null
     @Volatile private var activeFile: File? = null
     @Volatile private var activeTitle: String = ""
     @Volatile private var startedAtMs: Long = 0L
@@ -37,18 +38,18 @@ object MeetingRecorder {
         indexFile(context).writeText(arr.toString(2))
     }
 
-    fun start(context: Context, title: String = ""): JSONObject {
+    fun start(context: Context, title: String = ""): JSONObject = synchronized(lock) {
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            return JSONObject().put("ok", false).put("error", "RECORD_AUDIO permission missing")
+            return@synchronized JSONObject().put("ok", false).put("error", "RECORD_AUDIO permission missing")
         }
         if (isRecording) {
-            return JSONObject().put("ok", true).put("already_recording", true).put("title", activeTitle)
+            return@synchronized JSONObject().put("ok", true).put("already_recording", true).put("title", activeTitle)
         }
         val stamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
         val cleanTitle = title.trim().ifEmpty { "Meeting $stamp" }
         val outFile = File(meetingsDir(context), "meeting_$stamp.m4a")
 
-        return runCatching {
+        runCatching {
             val rec = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(context) else @Suppress("DEPRECATION") MediaRecorder()
             rec.setAudioSource(MediaRecorder.AudioSource.MIC)
             rec.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
@@ -74,8 +75,8 @@ object MeetingRecorder {
         }
     }
 
-    fun stop(context: Context, note: String = ""): JSONObject {
-        val rec = recorder ?: return JSONObject().put("ok", false).put("error", "No active meeting recording")
+    fun stop(context: Context, note: String = ""): JSONObject = synchronized(lock) {
+        val rec = recorder ?: return@synchronized JSONObject().put("ok", false).put("error", "No active meeting recording")
         val f = activeFile
         val title = activeTitle
         val started = startedAtMs
@@ -104,7 +105,7 @@ object MeetingRecorder {
         for (i in 0 until arr.length().coerceAtMost(99)) next.put(arr.getJSONObject(i))
         saveIndex(context, next)
 
-        return JSONObject().put("ok", true).put("recording", false).put("meeting", entry)
+        JSONObject().put("ok", true).put("recording", false).put("meeting", entry)
     }
 
     fun statusJson(): JSONObject = JSONObject()

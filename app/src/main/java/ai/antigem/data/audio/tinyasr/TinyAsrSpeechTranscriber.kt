@@ -92,9 +92,10 @@ class TinyAsrSpeechTranscriber(
 
     private fun runLoop(s: ActiveSession, langTag: String) {
         var recorder: AudioRecord? = null
+        var modelsHandle = 0L
         try {
             val pack = TinyAsrModelManager.packSpec(langTag)
-            val modelsHandle = obtainModels(app, pack)
+            modelsHandle = obtainModels(app, pack)
             val nativeSession = TinyAsrNative.nativeSessionNew(modelsHandle, pack.modelLang, 0, false)
             if (nativeSession == 0L) {
                 fail(s, "Could not start TinyASR session")
@@ -168,7 +169,7 @@ class TinyAsrSpeechTranscriber(
         } finally {
             runCatching { recorder?.stop() }
             runCatching { recorder?.release() }
-            _amp.value = 0.08f
+            if (activeSession === s) _amp.value = 0.08f
             synchronized(s.finishLock) {
                 if (s.sessionHandle != 0L) {
                     runCatching { TinyAsrNative.nativeSessionFree(s.sessionHandle) }
@@ -176,6 +177,7 @@ class TinyAsrSpeechTranscriber(
                 }
                 s.released = true
             }
+            if (modelsHandle != 0L) releaseModelUse(modelsHandle)
             if (activeSession === s) activeSession = null
         }
     }
@@ -297,16 +299,32 @@ class TinyAsrSpeechTranscriber(
         private val modelLock = Any()
         private var loadedFileName: String? = null
         private var loadedHandle: Long = 0L
+        private var activeSessionsCount: Int = 0
+        private var pendingReleaseFileName: String? = null
 
         fun isReady(context: Context, langTag: String): Boolean =
             TinyAsrNative.isLoaded && TinyAsrModelManager.isPackReady(context, langTag)
 
+        fun isModelInUse(fileName: String): Boolean = synchronized(modelLock) {
+            loadedHandle != 0L && loadedFileName == fileName && activeSessionsCount > 0
+        }
+
         private fun obtainModels(context: Context, pack: TinyAsrModelManager.PackSpec): Long = synchronized(modelLock) {
-            if (loadedHandle != 0L && loadedFileName == pack.fileName) return loadedHandle
+            if (loadedHandle != 0L && loadedFileName == pack.fileName) {
+                check(pendingReleaseFileName != pack.fileName) {
+                    "TinyASR model ${pack.fileName} is pending release"
+                }
+                activeSessionsCount++
+                return loadedHandle
+            }
             if (loadedHandle != 0L) {
+                check(activeSessionsCount == 0) {
+                    "TinyASR model $loadedFileName is currently in use by $activeSessionsCount active session(s)"
+                }
                 runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
                 loadedHandle = 0L
                 loadedFileName = null
+                pendingReleaseFileName = null
             }
             val modelPath = TinyAsrModelManager.modelFile(context, pack).absolutePath
             val vadPath = TinyAsrModelManager.vadFile(context).absolutePath
@@ -315,22 +333,45 @@ class TinyAsrSpeechTranscriber(
             check(handle != 0L) { "Failed to load TinyASR model ${pack.fileName}" }
             loadedHandle = handle
             loadedFileName = pack.fileName
+            pendingReleaseFileName = null
+            activeSessionsCount = 1
             handle
+        }
+
+        private fun releaseModelUse(handle: Long) = synchronized(modelLock) {
+            if (handle == 0L || loadedHandle != handle) return@synchronized
+            if (activeSessionsCount > 0) activeSessionsCount--
+            if (activeSessionsCount == 0 && pendingReleaseFileName == loadedFileName) {
+                runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
+                loadedHandle = 0L
+                loadedFileName = null
+                pendingReleaseFileName = null
+            }
         }
 
         fun releaseIfLoaded(fileName: String) = synchronized(modelLock) {
             if (loadedHandle != 0L && loadedFileName == fileName) {
-                runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
-                loadedHandle = 0L
-                loadedFileName = null
+                if (activeSessionsCount > 0) {
+                    pendingReleaseFileName = fileName
+                } else {
+                    runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
+                    loadedHandle = 0L
+                    loadedFileName = null
+                    pendingReleaseFileName = null
+                }
             }
         }
 
         fun releaseCachedModels() = synchronized(modelLock) {
             if (loadedHandle != 0L) {
-                runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
-                loadedHandle = 0L
-                loadedFileName = null
+                if (activeSessionsCount > 0) {
+                    pendingReleaseFileName = loadedFileName
+                } else {
+                    runCatching { TinyAsrNative.nativeFreeModels(loadedHandle) }
+                    loadedHandle = 0L
+                    loadedFileName = null
+                    pendingReleaseFileName = null
+                }
             }
         }
     }
