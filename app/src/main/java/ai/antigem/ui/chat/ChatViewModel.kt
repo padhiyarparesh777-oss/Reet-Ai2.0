@@ -113,6 +113,10 @@ class ChatViewModel(application: Application) : AndroidViewModel(application) {
     val codexBackend = ai.antigem.data.agent.codex.androidCodexBackend(application, viewModelScope, store, codexPrefs, toolPreviews = true)
     /** Dictation for Codex chats: the phone's own speech recognizer, in the device's language (Codex has none of its own). */
     val codexVoice = ai.antigem.data.jarvis.AndroidSpeechTranscriber(application)
+    /** Optional offline dictation powered by TinyASR when enabled in Settings → Recognition. */
+    val tinyAsrVoice = ai.antigem.data.audio.tinyasr.TinyAsrSpeechTranscriber(application) {
+        ai.antigem.data.jarvis.JarvisPreferences.tinyAsrLang.value
+    }
 
     /** Local: on-device models run by the app (LiteRT-LM), plain chat without tools or app context. */
     val localBackend = ai.antigem.data.agent.local.LocalChatBackend(application, viewModelScope, store)

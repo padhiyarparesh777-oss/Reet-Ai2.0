@@ -2684,7 +2684,16 @@ fun ChatScreen(
             onAddAttachment = { viewModel.addAttachment(it) },
             onAttachClick = { showAttachmentSelector = true },
             isTranscribingAudio = isTranscribingAudio,
-            speechManager = if (isClaudeChat) viewModel.claudeVoice else if (isCodexChat || isOpenCodeChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen()) viewModel.codexVoice else viewModel.speechManager,
+            speechManager = when {
+                ai.antigem.data.jarvis.JarvisPreferences.sttEngine.value == "tinyasr" &&
+                    ai.antigem.data.audio.tinyasr.TinyAsrSpeechTranscriber.isReady(
+                        context,
+                        ai.antigem.data.jarvis.JarvisPreferences.tinyAsrLang.value
+                    ) -> viewModel.tinyAsrVoice
+                isClaudeChat -> viewModel.claudeVoice
+                isCodexChat || isOpenCodeChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen() -> viewModel.codexVoice
+                else -> viewModel.speechManager
+            },
             // Claude, Codex, dsh and the on-device chat cannot take audio: a voice note becomes text
             voiceNotesAsText = isClaudeChat || isCodexChat || ai.antigem.ui.local.isLocalChatOnScreen() || ai.antigem.ui.dsh.isDshChatOnScreen(),
             // dictation everywhere (the phone or Claude turns speech into text); voice notes (audio the model

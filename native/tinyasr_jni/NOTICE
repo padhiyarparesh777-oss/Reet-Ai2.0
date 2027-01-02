@@ -1,0 +1,13 @@
+TinyASR JNI Integration
+=======================
+
+This directory provides a minimal C JNI bridge linking Reet2.0 to TinyASR.
+
+- Library: https://github.com/dkaraush/tinyasr
+- Models: https://huggingface.co/TelegramMessenger/TinyASR (downloaded on demand, not bundled)
+- License: Apache License 2.0 (see TinyASR repository for full license text)
+
+Changes in Reet2.0:
+- Added native/tinyasr_jni/tinyasr_jni.c wrapping tinyasr.h for Android JNI.
+- Added Kotlin model manager and SpeechTranscriber implementation under ai.antigem.data.audio.tinyasr.
+- Added "tinyasr" as the second Speech Recognition (STT) option in JarvisListeningSettings, with fallback to Android SpeechRecognizer.

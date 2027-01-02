@@ -1,5 +1,7 @@
 package ai.antigem.ui.jarvis
 
+import ai.antigem.data.audio.tinyasr.TinyAsrModelManager
+import ai.antigem.data.audio.tinyasr.TinyAsrNative
 import ai.antigem.data.jarvis.JarvisPreferences as P
 import ai.antigem.i18n.L
 import ai.antigem.ui.settings.SettingsSection
@@ -9,11 +11,13 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import ai.antigem.ui.settings.home.DirectoryLinks
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.*
 import ai.antigem.ui.settings.search.searchDependency
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 @Composable
@@ -136,10 +140,31 @@ internal fun Interruptions(open: (SettingsSection) -> Unit) {
 
 @Composable
 internal fun Recognition() {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val engine by P.sttEngine.state.collectAsState()
+    val tinyLang by P.tinyAsrLang.state.collectAsState()
+    val dlState by TinyAsrModelManager.state.collectAsState()
+    val modelTick by TinyAsrModelManager.versionTick.collectAsState()
+    val nativeReady = remember { TinyAsrNative.isLoaded }
+    val nativeVer = remember { TinyAsrNative.safeVersion() }
+    val packReady = remember(tinyLang, modelTick) { TinyAsrModelManager.isPackReady(context, tinyLang) }
+    val packSpec = remember(tinyLang, nativeVer) { TinyAsrModelManager.packSpec(tinyLang, nativeVer) }
+
     SettingsCardRow {
-        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.speechRecognition, hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd, keywords = "stt transcription dictation") {
-            SettingsChoice(L.jarvis.settings.speechRecognition, P.sttEngine.state.collectAsState().value,
-                listOf("auto" to L.jarvis.settings.sameAsAgent, "claude" to L.common.claude, "agy" to L.common.antigravity, "android" to L.jarvis.settings.thisDevice), P.sttEngine::set)
+        SearchableSetting(SettingsSection.JARVIS_RECOGNITION, L.jarvis.settings.speechRecognition, hint = L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd, keywords = "stt transcription dictation tinyasr offline") {
+            SettingsChoice(
+                L.jarvis.settings.speechRecognition,
+                engine,
+                listOf(
+                    "auto" to L.jarvis.settings.sameAsAgent,
+                    "tinyasr" to "TinyASR (Offline)",
+                    "claude" to L.common.claude,
+                    "agy" to L.common.antigravity,
+                    "android" to L.jarvis.settings.thisDevice
+                ),
+                P.sttEngine::set
+            )
         }
         JarvisHint(L.jarvis.settings.thisDeviceUsesAndroidsRecognizerAnd)
         SettingsRule()
@@ -147,6 +172,69 @@ internal fun Recognition() {
             JarvisInset {
                 SettingsField(L.jarvis.settings.languageEGEnHiEs, P.sttLanguage.state.collectAsState().value, Modifier.fillMaxWidth(),
                     secret = false, changed = P.sttLanguage::set)
+            }
+        }
+    }
+
+    if (engine == "tinyasr") {
+        SettingsCardRow {
+            SearchableSetting(
+                SettingsSection.JARVIS_RECOGNITION,
+                "TinyASR Language Pack",
+                hint = "Offline speech-to-text (16 kHz mono, ~120 MB RAM). Downloads once from Hugging Face.",
+                keywords = "tinyasr offline model hindi english vad"
+            ) {
+                SettingsChoice(
+                    "TinyASR Language Pack",
+                    tinyLang,
+                    listOf(
+                        "hi" to "Hindi / Hinglish (~30 MB)",
+                        "en" to "English (~34 MB)"
+                    ),
+                    P.tinyAsrLang::set
+                )
+            }
+            JarvisHint(
+                when {
+                    !nativeReady -> "Native lib libtinyasr_jni.so is not packaged in this build (${TinyAsrNative.loadError ?: "arm64 CI build required"}). Android recognizer fallback will be used automatically."
+                    packReady -> "Ready offline (lib v$nativeVer · ${packSpec.displayName} + silero-vad). No audio leaves your device."
+                    else -> "Download ${packSpec.displayName} (~${packSpec.approxMb} MB) + silero-vad (~2 MB) to enable offline STT. Until downloaded, Android recognizer is used."
+                }
+            )
+            JarvisInset {
+                when (val s = dlState) {
+                    is TinyAsrModelManager.DownloadState.Downloading -> {
+                        Text(s.status, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                        LinearProgressIndicator(
+                            progress = { s.progress.coerceIn(0f, 1f) },
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    is TinyAsrModelManager.DownloadState.Error -> {
+                        Text(s.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.error)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { scope.launch { TinyAsrModelManager.downloadPack(context, tinyLang) } }) {
+                                Text("Retry Download")
+                            }
+                            OutlinedButton(onClick = { TinyAsrModelManager.clearError() }) {
+                                Text("Dismiss")
+                            }
+                        }
+                    }
+                    TinyAsrModelManager.DownloadState.Idle -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (packReady) {
+                                OutlinedButton(onClick = { TinyAsrModelManager.deletePack(context, tinyLang) }) {
+                                    Text("Delete ${packSpec.displayName}")
+                                }
+                            } else {
+                                Button(onClick = { scope.launch { TinyAsrModelManager.downloadPack(context, tinyLang) } }) {
+                                    Text("Download ${packSpec.displayName}")
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

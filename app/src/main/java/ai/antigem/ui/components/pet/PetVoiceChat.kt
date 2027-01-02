@@ -30,7 +30,9 @@ import ai.antigem.data.andee.AndeeHub
 import ai.antigem.data.andee.automation.NotifyRules
 import ai.antigem.data.andee.hardware.ScanResultStore
 import ai.antigem.data.andee.voice.WakeWordEngine
+import ai.antigem.data.audio.SpeechTranscriber
 import ai.antigem.data.audio.speech.SpeechApi
+import ai.antigem.data.audio.tinyasr.TinyAsrSpeechTranscriber
 import ai.antigem.data.audio.speech.VoiceProfiles
 import ai.antigem.data.audio.speech.VoiceProvider
 import ai.antigem.data.automation.AndroidAutomation
@@ -156,7 +158,7 @@ object PetVoiceChat {
     private var lastAutoSwitchAtMs = 0L
     private var lastHandledCallLineKey = -1L
 
-    private var transcriber: AndroidSpeechTranscriber? = null
+    private var transcriber: SpeechTranscriber? = null
     private var activeJob: Job? = null
     private var bubbleClearJob: Job? = null
     @Volatile private var sentAppToolPromptChatId: String? = null
@@ -1016,7 +1018,13 @@ object PetVoiceChat {
         val ctx = app ?: return
         _phase.value = Phase.LISTENING
         showBubble("Sun rahi hoon... 🎧")
-        val stt = AndroidSpeechTranscriber(ctx, AndroidSpeechTranscriber.Mode.DICTATION) { "hi-IN" }
+        val useTinyAsr = JarvisPreferences.sttEngine.value == "tinyasr" &&
+            TinyAsrSpeechTranscriber.isReady(ctx, JarvisPreferences.tinyAsrLang.value)
+        val stt: SpeechTranscriber = if (useTinyAsr) {
+            TinyAsrSpeechTranscriber(ctx) { JarvisPreferences.tinyAsrLang.value }
+        } else {
+            AndroidSpeechTranscriber(ctx, AndroidSpeechTranscriber.Mode.DICTATION) { "hi-IN" }
+        }
         transcriber = stt
         stt.startTranscriptionSession(
             scope = scope,

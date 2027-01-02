@@ -130,6 +130,9 @@
 -keep class com.google.ai.edge.litertlm.** { *; }
 -dontwarn com.google.ai.edge.litertlm.**
 
+# TinyASR offline STT JNI bridge (native/tinyasr_jni/tinyasr_jni.c)
+-keep class ai.antigem.data.audio.tinyasr.TinyAsrNative { *; }
+
 # WebView @JavascriptInterface bridges (browser & YouTube background media tracking)
 -keepclassmembers class * {
     @android.webkit.JavascriptInterface <methods>;

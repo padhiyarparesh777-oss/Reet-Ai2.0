@@ -15,6 +15,7 @@ import ai.antigem.data.agent.ChatSessionStore
 import ai.antigem.data.agent.claude.ClaudeBridgeClient
 import ai.antigem.data.agent.claude.ClaudeChatBackend
 import ai.antigem.data.audio.SpeechTranscriber
+import ai.antigem.data.audio.tinyasr.TinyAsrSpeechTranscriber
 import ai.antigem.data.jarvis.AndroidSpeechTranscriber.Mode
 import ai.antigem.data.voice.AgyVoiceCall
 import ai.antigem.data.remote.AgyHubClient
@@ -273,6 +274,7 @@ object JarvisController {
     @Volatile private var pendingAsk: CompletableDeferred<String>? = null
     private val askMutex = Mutex()
     private val androidStt by lazy { AndroidSpeechTranscriber(app) { JarvisPreferences.sttLanguage.value } }
+    private val tinyAsrStt by lazy { TinyAsrSpeechTranscriber(app) { JarvisPreferences.tinyAsrLang.value } }
     private val wakeStt by lazy { AndroidSpeechTranscriber(app, Mode.WAKE_PHRASE) { JarvisPreferences.sttLanguage.value } }
     private val followUpStt by lazy { AndroidSpeechTranscriber(app, Mode.FOLLOW_UP) { JarvisPreferences.sttLanguage.value } }
     @Volatile private var failedWakeLanguage: String? = null
@@ -1181,6 +1183,7 @@ object JarvisController {
             } else it
         }
         return when (chosen) {
+            "tinyasr" -> tinyAsrStt
             "claude" -> vm.claudeVoice
             "agy" -> vm.speechManager
             else -> if (origin == Origin.FOLLOWUP) followUpStt else androidStt

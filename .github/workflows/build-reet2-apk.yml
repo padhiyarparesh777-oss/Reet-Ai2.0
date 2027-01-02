@@ -37,6 +37,37 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Set up Rust (for TinyASR offline STT)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Build TinyASR native JNI library (arm64-v8a)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          NDK_VERSION="27.1.12297006"
+          NDK_DIR="${SDK}/ndk/${NDK_VERSION}"
+          if [ ! -d "$NDK_DIR" ]; then
+            yes | "${SDK}/cmdline-tools/latest/bin/sdkmanager" "ndk;${NDK_VERSION}" >/dev/null
+          fi
+          TOOLCHAIN="${NDK_DIR}/toolchains/llvm/prebuilt/linux-x86_64"
+          CLANG="${TOOLCHAIN}/bin/aarch64-linux-android24-clang"
+          AR="${TOOLCHAIN}/bin/llvm-ar"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$CLANG"
+          export CC_aarch64_linux_android="$CLANG"
+          export AR_aarch64_linux_android="$AR"
+          git clone --depth 1 https://github.com/dkaraush/tinyasr.git "$RUNNER_TEMP/tinyasr"
+          (cd "$RUNNER_TEMP/tinyasr" && cargo build --release --features c-api --target aarch64-linux-android)
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          "$CLANG" -shared -fPIC -O3 -Wl,-z,max-page-size=16384 \
+            -I"$RUNNER_TEMP/tinyasr/include" \
+            native/tinyasr_jni/tinyasr_jni.c \
+            "$RUNNER_TEMP/tinyasr/target/aarch64-linux-android/release/libtinyasr.a" \
+            -llog -lm -ldl \
+            -o app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so
+          ls -lh app/src/main/jniLibs/arm64-v8a/libtinyasr_jni.so
+
       - name: Restore Keystore from Secret
         env:
           RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}

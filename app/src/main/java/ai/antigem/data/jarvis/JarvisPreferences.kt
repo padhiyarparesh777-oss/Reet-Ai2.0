@@ -100,8 +100,10 @@ object JarvisPreferences {
     val profileSentFor = pref("profile_sent_for", "")
 
     // ---- voice input
-    /** "auto" (the Jarvis agent's own dictation), "claude", "agy" or "android". */
+    /** "auto" (the Jarvis agent's own dictation), "tinyasr" (offline TinyASR), "claude", "agy" or "android". */
     val sttEngine = pref("stt_engine", "auto")
+    /** Language pack for offline TinyASR ("hi" for Hindi/Hinglish/Marathi/Urdu, "en" for English). */
+    val tinyAsrLang = pref("tinyasr_lang", "hi")
     val sttLanguage = pref("stt_language", "en")
     /** How long a pause ends your sentence. */
     val silenceMs = pref("silence_ms", 1500)
