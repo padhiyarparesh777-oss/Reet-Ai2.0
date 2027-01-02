@@ -156,6 +156,7 @@ object TinyAsrModelManager {
             downloadAndGunzip(pack.url, dest, pack.key, "Downloading ${pack.displayName} (~${pack.approxMb} MB)...", 0.12f, 1f)
             _state.value = DownloadState.Idle
             _versionTick.value++
+            Unit
         }.onFailure { err ->
             Log.w(TAG, "TinyASR download failed for ${pack.key}: ${err.message}", err)
             _state.value = DownloadState.Error(pack.key, err.message ?: "Download failed")
